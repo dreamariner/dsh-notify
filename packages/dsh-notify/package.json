@@ -39,7 +39,7 @@
   "scripts": {
     "build": "tsdown --config tsdown.host.config.ts && tsdown --config tsdown.client.config.ts && tsc -p tsconfig.types.json",
     "dev": "tsdown --watch",
-    "prepare": "pnpm run build && node ../../scripts/sync-pack-docs.mjs"
+    "prepare": "pnpm run build && dsh-ctl sync-pack-docs"
   },
   "keywords": [
     "dsh",
@@ -90,6 +90,7 @@
     "@deepseek-ai/dsh-typert-generator": "0.2.2-rc.5",
     "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5",
     "react": "^18.2.0",
-    "@types/react": "^18.2.0"
+    "@types/react": "^18.2.0",
+    "@dreamariner/dsh-ctl": "link:../../../create-dsh-plugin/packages/dsh-ctl"
   }
 }
