@@ -204,8 +204,14 @@ export function ConfigPanel({ view = 'page', form }: ConfigPanelProps) {
 
           分割线加重到 border-l2：separator 复制件默认用 border-l3（0.5px），
           在这个页面底色上几乎看不见，起不到分界作用。改的是调用处样式，
-          不动复制件本身（复制件归 dsh-ui-cell 所有，改了下次 add 会被覆盖）。 */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-12)' }}>
+          不动复制件本身（复制件归 dsh-ui-cell 所有，改了下次 add 会被覆盖）。
+
+          间距：三段都用 32px（--dsh-space-32），与宿主的节间距同节奏
+          （.detailSections 的 gap 也是 32px）。之前是「32 / 12 / 16」三种混排，
+          视觉上像随便挤出来的三块；统一成一种之后读起来是干净的两层：
+          分割线上方 32 → [标题+说明] → 32 → 卡片。标题与说明之间仍用 4px，
+          因为它们是一个整体（标题+副标题），不是并列的两块。 */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-32)' }}>
         <Separator style={{ background: 'var(--dsw-alias-border-l2)', height: '1px' }} />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-4)' }}>
           <h3 style={{
@@ -220,12 +226,12 @@ export function ConfigPanel({ view = 'page', form }: ConfigPanelProps) {
             font: 'var(--dsw-font-s-14)',
             color: 'var(--dsw-alias-label-secondary)',
           }}>
-            下面九个参数改完点保存立即生效，不用重启。上面是插件的说明文档，仅供阅读。
+            修改配置后点保存立即生效。
           </p>
         </div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-16)', marginTop: 'var(--dsh-space-16)' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-16)', marginTop: 'var(--dsh-space-32)' }}>
         <Card>
           <CardHeader>
             <CardTitle>通知规则</CardTitle>

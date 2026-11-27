@@ -90,25 +90,26 @@ pnpm profile:add --remove # 反向卸载（含名单清理）
 输入，点保存**立即生效、不用重启**；音效可以当场试听（不用跑一轮回合）。
 
 **② 手改 profile patch**（`~/.dsh/profiles/desktop/cordis.patch.yml`），
-给本插件的 `config` 段：
+给本插件的 `config` 段。下面是**九个键都写全**的示例（值取默认值，`minDurationMs`
+与 `sound` 换成非默认值演示）：
 
 ```yaml
 - id: dsh-notify
   config:
     enabled: true
-    notifyKinds: [completed, error, max-tokens]
+    notifyKinds: [completed, error]
     includeSubagents: false
-    minDurationMs: 30000
+    minDurationMs: 30000    # 非默认（默认 0）
     title: DSH
     showSummary: true
     summaryMaxChars: 120
-    sound: whale
+    sound: whale            # 非默认（默认 system）
     soundVolume: 1
 ```
 
 | 配置项 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `enabled` | boolean | `true` | 总开关，关掉后插件仍装载但不发通知 |
+| `enabled` | boolean | `true` | 总开关。关掉后插件仍装载、通知流照挂，但不发通知；在配置页重新打开立即恢复，不用重启 |
 | `notifyKinds` | string[] | `[completed, error]` | 报哪些结束原因。宿主可选值：`completed` / `error` / `max-tokens` / `blocked` / `aborted` / `interrupted` / `forked` |
 | `includeSubagents` | boolean | `false` | 子代理会话是否也报 |
 | `minDurationMs` | number | `0` | 回合最短耗时（毫秒） |
@@ -217,12 +218,19 @@ pnpm verify:notify "你的提示词"     # 自定义
 ```
 packages/dsh-notify/
   src/index.ts         宿主半边：订阅会话事件 → 决策 → 推通知载荷
+  src/config.ts        配置 schema（九字段全 volatile）+ 校验 + readConfig 拍平
   src/turn-watcher.ts  通知决策纯逻辑（四道闸，可单测）
   src/session-state.ts 会话事件折叠纯逻辑（回合级状态每回合重置，可单测）
   src/notify-bus.ts    宿主侧通知总线（推给客户端；没人订阅就丢弃）
+  src/runtime.ts       宿主运行时共享状态（Remote 与 apply 之间交接配置和日志器）
   src/remote.ts        Typert wire 契约：通知流
   src/contract.ts      wire 契约类型（公开类型子路径 ./types）
-  src/client/index.tsx 客户端半边：接通知流 → 弹系统通知 → 点横幅切回会话
+  src/client/index.tsx 客户端半边：接通知流 → 弹系统通知 → 点横幅切回会话；
+                        并把配置面板注册进 plugins.bundle.config 插槽
+  src/client/config-panel.tsx  配置面板（9 个参数的表单 + 音效试听）
+  src/client/ui-styles.ts      复制件样式注入（foundation 必须排第一位）
+  src/client/ui/               dsh-ui-cell 复制件（checkbox / switch / slider / select /
+                               input / field / card / button / separator / tag）
   src/client/session-jump.ts  点横幅切会话的纯逻辑（可单测）
   src/client/notification-options.ts  通知选项映射纯逻辑（sound → silent，可单测）
   src/client/sound.ts  鲸鱼音效：Web Audio 合成（大六度上行 + 低八度 sub）

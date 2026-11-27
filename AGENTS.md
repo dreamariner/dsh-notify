@@ -16,8 +16,10 @@
 ```
 ├── packages/dsh-notify/     # 插件包（src / tests / locale / icon.svg / cordis.patch.yml）
 ├── packages/protocol/          # typert 协议声明源 submodule（pinned vendor，勿改内容）
-├── scripts/                    # 项目共用：profile-add / dev-hmr / sync-pack-docs / lib/manifest-deps
-│                               # （full 另有 ensure-protocol）
+├── scripts/                    # 仓内脚本：ensure-protocol（preinstall 装协议依赖）
+│                               # / verify-notify（真机验收）/ preview-sound（离线渲染音效 WAV）
+│                               # profile:add 与 dev:hmr 由 devDependency @dreamariner/dsh-ctl 提供，
+│                               # 不在本仓 scripts/ 下
 ├── lib/                        # 各包构建产物（packages/*/lib/，不入库）
 ├── tsconfig.host.json          # host 面聚合 tsconfig（registration + paths 重定向）
 └── package.json                # 根壳 manifest（private；pnpm -r 转发构建）
@@ -34,6 +36,7 @@
 - **macOS 通知权限是前提**：系统没给 DeepSeek Harness 通知授权时，通知请求会被 macOS 吞掉（横幅不出现，但插件日志照样记「已通知」；系统日志里能看到 `notificationsAllowed: false`）。要在「系统设置 → 通知 → DeepSeek Harness」里允许通知，插件无权代开。
 - **跨平台口径（2026-11-17 定）**：主路（client 半边用 Web Notification API）天然跨平台，不为平台写分支。DSH Desktop 的发行目标只有 macOS 与 Windows（`apps/desktop/scripts/package-target.ts` 的 `builderPlatform`），Linux 无宿主，Linux 的 Chromium 通知还依赖 libnotify/dbus，所以不值得为它写通道。
 - typert face：client → host 的类型化 RPC，方法只声明在 `src/remote.ts`，构建期生成 `lib/typert.host.*`（宿主装配 wire codec）与 `lib/typert.remote-client.*`（client 侧类型化契约）。
+- **配置面（2026-11-27，issue 002）**：九个配置字段全部 `.volatile()`，插件详情页有一块可视配置 UI（`src/client/config-panel.tsx`，注册进 `plugins.bundle.config` 插槽）。改配置走宿主 `settings` 服务，保存写回 profile 的 `cordis.patch.yml`，**原地刷新 volatile 引用、不重挂插件**，所以保存即生效。四个静默失败的坑见下方红线；`config-panel.tsx` 顶部注释里也有同一份说明。
 - **协议包两半边处理有意不同（2026-11-17 审计定案，逐层核实过 DSH 源码）**：host 半边 peer → 外置（`hostDeps` 的 `neverBundle`），「协议不重复进运行环境」的设计在这里落地：`TypertRemoteService` 基类与宿主 face 装配走宿主同一实例（产物 lib/index.js / typert.host.js 均裸 import，已验证）；client 半边**内联**：渲染进程模块表种子（DSH `packages/client/web/src/platform.ts` 的 `PLATFORM_MODULES`）没有协议包，协议包无 `dsh.client` 声明、不构成 client 模块行，`dsh.client.external` 请求也只能落到种子或别的 client 模块行（`client-modules` 的 `arriveGraphRow`），没有供给方，外置必 miss the module table（client 静默失效）。client 侧挂载按端点字符串与包名（`contribution.package`）校验、无跨副本同一性检查，DSH 自己的构建门（`packages/client/tsdown.client.ts` 的 `INLINE_SAFE` / `GENERATED_REMOTE`）明示这两层「no runtime identity to share」可内联，官方 client 装配（`api/remotes/src/client`）本身就值导入全部 `/remote` 产物内联。脚手架 README「协议包运行期由模块表供给」对 0.2.2-rc.5 不成立，勿照做；完整依据见 `tsdown.shared.ts` 注释。
 - wire 边界类型必须放在**公开非根类型子路径**（本仓是 `src/contract.ts` 经 `src/types.ts` 发布为 `./types`），否则 typert 生成器直接报「must be exported from a public non-root type subpath」。
 - 协议声明源：`packages/protocol` submodule（pinned vendor，勿在本仓改它的内容）。
@@ -73,4 +76,10 @@ pnpm verify:notify  # 真机验收：发一条提示词跑一轮真实对话，�
 - **typert 纪律**：face 方法只声明在 `src/remote.ts`；协议包 devDep 必须裸精确版本（放宽会让 vendor 副本成为合法候选）；zod 必须留在 dependencies（生成产物 import 它）。
 - **构建顺序：host 段先、client 段后**：client 产物要内联 host 段生成的 `lib/typert.remote-client.js`（自有子路径不在浏览器模块表里，不能外置）。合成一个 tsdown 配置时两段并行跑，client 会内联**上一轮**的旧契约（方法增删后客户端与宿主对不上），fresh clone 时甚至解析不到该文件。故 build 脚本按序跑两条：`tsdown --config tsdown.host.config.ts && tsdown --config tsdown.client.config.ts`。`tsdown.config.ts` 只给 `pnpm dev`（watch 两段）用。
 - **实例固定经 `pnpm dsh:start` 启动**：打包版要带 `--inspect` 才有 inspector，Dock 直启的实例 stop / restart 管不了；启动前构建门失败会阻断（lib 不入库，没有旧产物可跑）。
+- **配置字段必须标 `.volatile()`**（2026-11-27 实测）：宿主的 `settings.describe()` 会把插件 schema 过一遍 `volatileForm()`，**只保留 `meta.volatile` 的字段**；九个字段一个都没标时整个 namespace 被静默跳过（25 → 26 个 namespace 的差别），配置页空白、宿主不报错。`tests/turn-watcher.spec.ts` 有机械守卫。
+- **`apply()` 不许再校验一次配置**：cordis 在调用 `apply()` 之前已经用模块导出的 `Config` 校验并填过默认值（`vendor/cordis/src/fiber.ts` 的 `resolveConfig`），传进来的是带 volatile 引用的结果。再调一次 `resolveConfig()` 会把 `{ get() }` 当原始值 → `enabled: expected boolean but got [object Object]` → fiber failed。缺省配置用 `parseConfig({})` 兜底。
+- **配置值要在用时读，不许装载期存快照**：volatile 的语义就是宿主热改时原地刷新引用（loader 的 `_commitVolatile`）。装载时读一次存起来 = 保存后必须重启才生效。每次判定调 `readConfig(config)`（九个 `get()`，极廉价）。`enabled` 也不做装载期短路，否则关掉后再打开不恢复。
+- **client 顶层 `inject` 必须写死 `slots` 与 `configForms`**：cordis 的 inject 是白名单，没声明的服务在 `ctx` 上就是 `undefined`，而 `ctx.slots?.inject?.()` 的可选链会把插槽注册**静默吞掉**（插件照常工作、日志干净、配置页空白）。官方 bundle 插件同样写死（见 `experimental/client-ui-cot-translation` 的 `mount.ts`）。
+- **插槽 key 与 settings namespace 是两个名字**：`plugins.bundle.config` 的 key 是**包名** `@dreamariner/dsh-notify`（`PluginManagerPage` 传 `pkg.name`），`configForms.get()` 的 namespace 是**条目 id** `dsh-notify`（patch 里 `- id:` 那一行）。写混了面板拿不到配置，且不报错。代码里用 `PACKAGE_NAME` / `SETTINGS_NAMESPACE` 两个常量隔离，`tests/client-boundary.spec.ts` 有守卫。
+- **`plugins.bundle.config` 不给 form prop**：只有 `plugins.row.config` 才传 `form`（`PluginManagerPage.tsx` 的 `renderSlot('plugins.bundle.config', { view: 'page' }, ...)`）。bundle 级配置面板必须自己用 `ctx.configForms.get(ns)` 取表单，并由**创建者**（插件的 `ctx.effect`）负责 `dispose`，不能交给组件卸载时调（ConfigForms 按 namespace 缓存实例，别处可能还在用）。
 - **行文不用破折号「——」**（zero 知识库行文规范，2026-11-01 起）。
