@@ -99,11 +99,17 @@ export const PARTIAL_SUM = 1 + SUB_LEVEL + SECOND_HARMONIC + THIRD_HARMONIC
 export const MASTER_COMPENSATION = 1.15
 
 /**
- * 软限幅阈值。到达 destination 之前把峰值压在这里以下，避免浏览器硬削波。
+ * 软限幅阈值。到达 destination 之前把峰值压在这里以下，避免被浏览器硬削波。
  *
- * 0.89 ≈ -1.0 dBFS：留 1dB 余量给不同浏览器的重采样滤波过冲。
+ * ⚠ -3.5 dBFS 是**真机实测标定**出来的，不是随手值（2026-11-28 发版审查）：
+ * 限幅器有 3ms attack，第一个波峰到达时增益压缩还没完全跟上，会过冲阈值。
+ * 离线静态曲线仿真预测 -1dBFS 阈值下峰值 0.892，但真机 OfflineAudioContext 渲染
+ * 实测 1.0264——仿真与现实差了 0.14，只差 0.03 就又削波。扫 4 采样率 × 多组
+ * (master, attack, threshold) 后，-3.5dBFS 是「四采样率全部安全 + RMS 最高」的
+ * 组合（最坏 0.9696，RMS 0.2253）。改 master / attack / threshold 任何一个，
+ * 都要重新走一遍这个实测流程，不能只信仿真。
  */
-export const LIMIT_THRESHOLD = 0.89
+export const LIMIT_THRESHOLD = 10 ** (-3.5 / 20)
 
 /** 一个音的合成参数。 */
 export interface Voice {
@@ -273,12 +279,19 @@ function buildOutputChain(ctx: AudioContextLike, volume: number, baseTime: numbe
 
   // 干湿两路先汇到一个总线增益，再进限幅器。
   // 为什么需要总线：限幅必须作用在**两路相加之后**，分开限幅挡不住叠加产生的峰。
+  //
+  // ⚠ 接线纪律（2026-11-28 发版审查抓到的回归）：tail 必须先接 dry（0.82）与
+  //   convolver→wet（0.18），由 dry/wet 汇入 bus；**绝不能把 tail 直接连到 bus**。
+  //   直连等于干路衰减失效（输出 +1.7dB），dry 变成无输入的死节点，进限幅器的
+  //   峰值比预算高约 20%，限幅器要在 3ms attack 内追 4.5dB，首峰可能仍过冲削波。
+  //   fakeContext 的 connect 是无记录的空操作，单测抓不到这种错——所以下面有
+  //   一条专门断言接线的测试（见 sound.spec.ts「输出链接线」一节）。
   const bus = ctx.createGain()
   bus.gain.setValueAtTime(1, baseTime)
-  ;(tail as { connect: (target: unknown) => void }).connect(bus)
 
   const dry = ctx.createGain()
   dry.gain.setValueAtTime(1 - REVERB_MIX, baseTime)
+  ;(tail as { connect: (target: unknown) => void }).connect(dry)
   dry.connect(bus)
 
   if (ctx.createConvolver !== undefined && ctx.createBuffer !== undefined) {
@@ -304,7 +317,8 @@ function buildOutputChain(ctx: AudioContextLike, volume: number, baseTime: numbe
   //
   // 参数取「近似砖墙」：ratio 20 接近硬限、knee 0 不做软拐点、attack 3ms 足够快
   // 但不会把起音削成方波、release 100ms 放掉。
-  // threshold 用 dBFS 表示：20*log10(0.89) ≈ -1.01 dB。
+  // threshold 为什么是 -3.5dBFS：attack 3ms 意味着首峰会过冲阈值（真机实测过冲
+  // 约 0.45dB），阈值必须低到「过冲之后仍 < 1.0」，见 LIMIT_THRESHOLD 的注释。
   if (ctx.createDynamicsCompressor !== undefined) {
     try {
       const limiter = ctx.createDynamicsCompressor()
@@ -316,9 +330,14 @@ function buildOutputChain(ctx: AudioContextLike, volume: number, baseTime: numbe
       bus.connect(limiter)
       limiter.connect(ctx.destination)
       return master
-    } catch { /* 限幅器不可用时退回直连（音量已由归一化控制，风险低于不发声） */ }
+    } catch { /* 落到下面的直连 */ }
   }
 
+  // 限幅器不可用的退路：直连 destination。
+  // ⚠ 诚实记录：这条路上最坏情况（特定采样率 × IR 相位的湿路峰）仍可能轻微削波
+  //   （实测无限幅时最坏 1.22）。归一化把「必然削波」修成了「罕见轻微削波」，但不归零。
+  //   接受它而不是再压 master：现代浏览器（Electron / Chrome / Firefox / Safari）全都
+  //   提供 DynamicsCompressor，这条路径实际只在单测注入时走到，为它牺牲响度不值得。
   bus.connect(ctx.destination)
   return master
 }

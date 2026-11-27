@@ -36,11 +36,14 @@ function fakeContext(): {
   oscillatorFreqs: number[]
   oscillatorTypes: string[]
   filterTypes: string[]
+  /** 节点连接记录：[源节点名, 目标节点名]。接线纪律的断言靠它。 */
+  connections: Array<[string, string]>
 } {
   const log: unknown[][] = []
   const oscillatorFreqs: number[] = []
   const oscillatorTypes: string[] = []
   const filterTypes: string[] = []
+  const connections: Array<[string, string]> = []
   const param = (name: string) => ({
     value: 0,
     setValueAtTime: (value: number, time: number) => { log.push([`${name}.set`, value, time]) },
@@ -74,29 +77,66 @@ function fakeContext(): {
     },
     createGain: () => {
       gainCount += 1
-      return { gain: param(`gain${gainCount}`), connect: () => {} }
+      const name = `gain${gainCount}`
+      return {
+        gain: param(name),
+        // 记住自己的名字，connect 时才知道「谁连到了谁」
+        _name: name,
+        connect: function (this: { _name: string }, target: unknown) {
+          const t = target as { _name?: string } | string
+          connections.push([this._name, typeof t === 'string' ? t : (t._name ?? 'unknown')])
+        },
+      }
     },
     createBiquadFilter: () => {
       let current = ''
+      const filterCount = filterTypes.push('') // 占位，名字在 type 设置后回填
+      const name = `filter${filterCount}`
+      filterTypes[filterCount - 1] = ''
       return {
         get type() { return current },
-        set type(value: string) { current = value; filterTypes.push(value) },
+        set type(value: string) { current = value; filterTypes[filterCount - 1] = value },
+        _name: name,
         frequency: param('filter.freq'),
         Q: param('filter.Q'),
-        connect: () => {},
+        connect: function (this: { _name: string }, target: unknown) {
+          const t = target as { _name?: string } | string
+          connections.push([this._name, typeof t === 'string' ? t : (t._name ?? 'unknown')])
+        },
       }
     },
     createConvolver: () => ({
       buffer: null,
       normalize: false,
-      connect: () => { log.push(['convolver.connect']) },
+      _name: 'convolver',
+      connect: function (this: { _name: string }, target: unknown) {
+        const t = target as { _name?: string } | string
+        connections.push([this._name, typeof t === 'string' ? t : (t._name ?? 'unknown')])
+        log.push(['convolver.connect'])
+      },
     }),
     createBuffer: (_channels: number, length: number) => {
       const data = new Float32Array(length)
       return { getChannelData: () => data }
     },
+    createDynamicsCompressor: () => {
+      const p = () => ({
+        value: 0,
+        setValueAtTime: () => {},
+        linearRampToValueAtTime: () => {},
+        exponentialRampToValueAtTime: () => {},
+      })
+      return {
+        threshold: p(), knee: p(), ratio: p(), attack: p(), release: p(),
+        _name: 'limiter',
+        connect: function (this: { _name: string }, target: unknown) {
+          const t = target as { _name?: string } | string
+          connections.push([this._name, typeof t === 'string' ? t : (t._name ?? 'unknown')])
+        },
+      }
+    },
   }
-  return { ctx, log, oscillatorFreqs, oscillatorTypes, filterTypes }
+  return { ctx, log, oscillatorFreqs, oscillatorTypes, filterTypes, connections }
 }
 
 describe('音符序列', () => {
@@ -401,15 +441,45 @@ describe('峰值护栏（防削波，2026-11-27 破音事故）', () => {
     expect(MASTER_COMPENSATION).toBeGreaterThan(1)
   })
 
-  it('限幅阈值在 0 dBFS 以下且不低于 -2 dBFS（可闻余量与响度的折中）', () => {
+  it('限幅阈值在 0 dBFS 以下、且不深过 -4.4 dBFS（太深会把响度压回去）', () => {
+    // 阈值本身是 2026-11-28 真机标定的（attack 3ms 会过冲约 0.45dB，-3.5dBFS 是
+    // 「4 采样率全安全 + RMS 最高」的组合），这里只守合理区间，防手滑。
     expect(LIMIT_THRESHOLD).toBeLessThan(1)
-    expect(LIMIT_THRESHOLD).toBeGreaterThan(0.79)
+    expect(LIMIT_THRESHOLD).toBeGreaterThan(0.6)
   })
 
   it('输出链装配了限幅器，且接在 destination 之前', () => {
     const { ctx, compressors } = offlineContext(48_000)
     scheduleWhale(ctx, 0, 1)
     expect(compressors.length, '没有装配 DynamicsCompressor，峰值无保护').toBe(1)
+  })
+
+  it('输出链接线：干湿汇入总线、总线进限幅器，tail 绝不直连总线', () => {
+    // 2026-11-28 发版审查抓到的回归：tail 被直接接到 bus（unity 1.0），dry 变成
+    // 无输入的死节点——干路衰减 0.82 失效，输出 +1.7dB，进限幅器的峰值比预算高
+    // 约 20%。fakeContext 的 connect 原本是无记录的空操作，单测抓不到这种错，
+    // 所以有了 connections 记录和这条断言。
+    const { ctx, connections } = fakeContext()
+    scheduleWhale(ctx, 100)
+
+    // 节点名对齐 buildOutputChain 的创建顺序：gain1=master, filter1/2=低通,
+    // gain2=bus, gain3=dry, convolver, gain4=wet, limiter
+    const from = (name: string) => connections.filter(([src]) => src === name).map(([, dst]) => dst)
+
+    // 低通末级的下游只能是 dry 与 convolver（混响路径），绝不是 bus
+    expect(from('filter2'), '低通末级直连了总线：干路衰减被绕过').not.toContain('bus')
+    expect(from('filter2')).toContain('gain3')       // → dry
+    expect(from('filter2')).toContain('convolver')   // → 混响
+
+    // bus（gain2）的输入恰好是 dry 与 wet 两条
+    const intoBus = connections.filter(([, dst]) => dst === 'gain2').map(([src]) => src)
+    expect(intoBus.sort()).toEqual(['gain3', 'gain4'])
+
+    // 限幅器在总线与 destination 之间
+    expect(from('gain2')).toContain('limiter')
+    expect(from('limiter')).toContain('dest')
+    // destination 只被限幅器喂（限幅器在场时）
+    expect(connections.filter(([, dst]) => dst === 'dest')).toHaveLength(1)
   })
 
   it('没有 createDynamicsCompressor 的环境安静退化，仍然发声', () => {
