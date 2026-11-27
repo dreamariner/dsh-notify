@@ -78,7 +78,9 @@ DSH 仍在后台跑，这种「活干完了但没人知道」的场景最需要�
 
 **想用**（npm 发布后）：
 
-- desktop 应用：Plugin Manager 里直接装
+- desktop 应用：Plugin Manager → 「添加插件」→ 输入包名 **`@dreamariner/dsh-notify`**。
+  装好后列表里显示为「**DSH 通知**」，详情页里的组件 id 是 **`dsh-notify`**
+  （profile patch 与配置 namespace 用的就是它，见下面「配置」一节）
 - headless 环境：`dsh plugin --profile <name> add @dreamariner/dsh-notify`
 
 **想改**（本地源码态）：
