@@ -6,8 +6,12 @@
 // 公开非根类型子路径导出（"." 与 ./typert、./remote 均不计入），生成的
 // lib/typert.remote-client.* 从这里 import 类型。
 
-/** 提示音种类。与 config.ts 的 SoundKind 同一口径（字符串字面量联合可跨模块独立声明）。 */
-export type SoundKind = 'none' | 'system' | 'bubble'
+/**
+ * 提示音种类。与 config.ts 的 SOUND_KINDS 同一口径。
+ * · `whale`：本插件合成的鲸鱼音（大六度上行 + 低八度 sub）
+ * · `bubble`：早期名字，保留为 `whale` 的别名，避免旧配置校验失败
+ */
+export type SoundKind = 'none' | 'system' | 'whale' | 'bubble'
 
 /** 一条通知的载荷（宿主判定后推给客户端，客户端弹系统通知）。 */
 export interface NotifyPayload {

@@ -1,129 +1,156 @@
-// @dreamariner/dsh-notify :: 水泡音效单测
+// @dreamariner/dsh-notify :: 通知音效单测
 //
-// 守三层：
-//   · 音符表（bubbleSchedule / whaleVoice）：低频、轻扫频、鲸鸣先升后降
-//   · 排程（scheduleBubbles）：低通滤波接在 destination 前、音量进 masterGain、
-//     4 声泡泡 + 1 声鲸鸣各建振荡器
-//   · 播放分流（playSound）：三档分流、环境不支持不抛、音量夹取
+// 守的是几条被实测证伪过、绝不能再退回去的规则（不是「好不好听」，那靠耳朵）：
+//   · 零滑音：任何频率斜坡都会产生「磁带机变速」的听感，多轮实测确认。
+//   · 大六度上行：D4(293.66) → B4(493.88)，中性不发丧、不带判定感。
+//   · 低八度 sub 存在：这是「大鲸鱼」体型感的来源（人耳用低频能量判大小）。
+//   · 软起音 30ms：短起音会「啪」一下，打扰感强。
+//   · 结尾不能太轻：早期版本尾部衰减到 -23dB，后半段等于静音。
+//   · 指数斜坡不能给 0（Web Audio 抛错），起音用极小值代替。
 import { describe, expect, it, vi } from 'vitest'
 import {
+  ATTACK_SECONDS,
   DEFAULT_VOLUME,
-  WATER_LOWPASS_HZ,
+  LOWPASS_HZ,
+  REVERB_MIX,
+  SECOND_HARMONIC,
+  SUB_LEVEL,
+  THIRD_HARMONIC,
   bubbleDuration,
-  bubbleSchedule,
   clampVolume,
+  envelopeTail,
   playSound,
+  reverbImpulse,
   scheduleBubbles,
   soundDuration,
-  whaleVoice,
+  voiceSchedule,
   type AudioContextLike,
 } from '../src/client/sound.ts'
 
-/** 记录所有排程调用的假 AudioContext。 */
-function fakeContext(): { ctx: AudioContextLike; log: unknown[][]; types: string[] } {
+/** 记录排程调用的假 AudioContext。 */
+function fakeContext(): {
+  ctx: AudioContextLike
+  log: unknown[][]
+  oscillatorFreqs: number[]
+  oscillatorTypes: string[]
+  filterTypes: string[]
+} {
   const log: unknown[][] = []
-  const types: string[] = []
+  const oscillatorFreqs: number[] = []
+  const oscillatorTypes: string[] = []
+  const filterTypes: string[] = []
   const param = (name: string) => ({
     value: 0,
     setValueAtTime: (value: number, time: number) => { log.push([`${name}.set`, value, time]) },
-    exponentialRampToValueAtTime: (value: number, time: number) => { log.push([`${name}.ramp`, value, time]) },
+    linearRampToValueAtTime: (value: number, time: number) => { log.push([`${name}.linear`, value, time]) },
+    exponentialRampToValueAtTime: (value: number, time: number) => { log.push([`${name}.exp`, value, time]) },
   })
   let gainCount = 0
   const ctx: AudioContextLike = {
     currentTime: 100,
     state: 'running',
+    sampleRate: 48_000,
+    destination: 'dest',
     resume: () => Promise.resolve(),
+    close: () => Promise.resolve(),
     createOscillator: () => {
-      const osc = {
-        _type: '',
-        get type() { return this._type },
-        set type(value: string) { this._type = value; types.push(value) },
-        frequency: param('freq'),
+      let current = ''
+      return {
+        get type() { return current },
+        set type(value: string) { current = value; oscillatorTypes.push(value) },
+        frequency: {
+          get value() { return 0 },
+          set value(_v: number) {},
+          setValueAtTime: (value: number) => { oscillatorFreqs.push(value) },
+          linearRampToValueAtTime: () => {},
+          exponentialRampToValueAtTime: () => {},
+        },
         connect: () => {},
-        start: (time: number) => { log.push(['osc.start', time]) },
-        stop: (time: number) => { log.push(['osc.stop', time]) },
+        start: () => { log.push(['osc.start']) },
+        stop: () => { log.push(['osc.stop']) },
       }
-      return osc as never
     },
     createGain: () => {
       gainCount += 1
       return { gain: param(`gain${gainCount}`), connect: () => {} }
     },
-    createBiquadFilter: () => ({
-      type: '',
-      frequency: param('filter.freq'),
-      Q: param('filter.Q'),
-      connect: () => {},
+    createBiquadFilter: () => {
+      let current = ''
+      return {
+        get type() { return current },
+        set type(value: string) { current = value; filterTypes.push(value) },
+        frequency: param('filter.freq'),
+        Q: param('filter.Q'),
+        connect: () => {},
+      }
+    },
+    createConvolver: () => ({
+      buffer: null,
+      normalize: false,
+      connect: () => { log.push(['convolver.connect']) },
     }),
-    destination: 'dest',
-    close: () => Promise.resolve(),
+    createBuffer: (_channels: number, length: number) => {
+      const data = new Float32Array(length)
+      return { getChannelData: () => data }
+    },
   }
-  return { ctx, log, types }
+  return { ctx, log, oscillatorFreqs, oscillatorTypes, filterTypes }
 }
 
-describe('气泡音符表', () => {
-  it('4 声气泡，按时间升序', () => {
-    const notes = bubbleSchedule()
-    expect(notes).toHaveLength(4)
-    for (let i = 1; i < notes.length; i += 1) {
-      expect(notes[i].at).toBeGreaterThan(notes[i - 1].at)
+describe('音符序列', () => {
+  it('两个音，第二个晚起', () => {
+    const voices = voiceSchedule()
+    expect(voices).toHaveLength(2)
+    expect(voices[1].at).toBeGreaterThan(voices[0].at)
+  })
+
+  it('大六度上行：D4(293.66) → B4(493.88)', () => {
+    const voices = voiceSchedule()
+    expect(voices[0].f0).toBeCloseTo(293.66, 2)
+    expect(voices[1].f0).toBeCloseTo(493.88, 2)
+    // 大六度 = 9 个半音
+    const semitones = 12 * Math.log2(voices[1].f0 / voices[0].f0)
+    expect(semitones).toBeGreaterThan(8.9)
+    expect(semitones).toBeLessThan(9.1)
+  })
+
+  it('音高落在中音区（不急不闷）', () => {
+    for (const voice of voiceSchedule()) {
+      expect(voice.f0).toBeGreaterThan(250)
+      expect(voice.f0).toBeLessThan(600)
     }
-  })
-
-  it('基频落在「听得清又不刺耳」的区间（400~800Hz，不是低频听不见、也不是高频的嘀）', () => {
-    for (const note of bubbleSchedule()) {
-      // 下限：低于 400Hz 时等响度衰减太快，200Hz 只有 1.5kHz 的八分之一响度
-      expect(note.fromHz).toBeGreaterThanOrEqual(350)
-      // 上限：刺耳感来自 2~4kHz，基频与扫频终点都要明显低于它
-      expect(note.toHz).toBeLessThan(800)
-    }
-  })
-
-  it('扫频幅度收窄（终点最多比起始高 45%，大幅高频扫频是刺耳感来源）', () => {
-    for (const note of bubbleSchedule()) {
-      expect(note.toHz / note.fromHz).toBeLessThanOrEqual(1.45)
-      expect(note.toHz).toBeGreaterThan(note.fromHz)
-    }
-  })
-
-  it('基频逐声微抬（气泡越小、音略高），峰值逐声递减', () => {
-    const notes = bubbleSchedule()
-    for (let i = 1; i < notes.length; i += 1) {
-      expect(notes[i].fromHz).toBeGreaterThan(notes[i - 1].fromHz)
-      expect(notes[i].peak).toBeLessThan(notes[i - 1].peak)
-    }
-  })
-})
-
-describe('鲸鱼尾音', () => {
-  it('低沉、缓慢、先升后降：起点与终点都低于峰值，且收尾回落到起点附近', () => {
-    const whale = whaleVoice()
-    expect(whale.fromHz).toBeLessThan(250)
-    expect(whale.peakHz).toBeGreaterThan(whale.fromHz)
-    expect(whale.toHz).toBeLessThan(whale.peakHz)
-    expect(whale.duration).toBeGreaterThan(0.25)
-  })
-
-  it('鲸鸣增益接近泡泡（低频等响度衰减大，按泡泡三成给会听不见）', () => {
-    const whale = whaleVoice()
-    const quietestBubble = Math.min(...bubbleSchedule().map((note) => note.peak))
-    expect(whale.peak).toBeGreaterThanOrEqual(quietestBubble * 0.9)
-  })
-
-  it('排在最后一个气泡之后（不叠在一起糊掉）', () => {
-    const lastBubble = bubbleSchedule()[bubbleSchedule().length - 1]
-    expect(whaleVoice().at).toBeGreaterThan(lastBubble.at + lastBubble.duration)
   })
 })
 
 describe('总时长', () => {
-  it('等于鲸鸣结束的时刻', () => {
-    const whale = whaleVoice()
-    expect(soundDuration()).toBeCloseTo(whale.at + whale.duration, 6)
+  it('等于最后一个音结束的时刻', () => {
+    const voices = voiceSchedule()
+    const last = voices[voices.length - 1]
+    expect(soundDuration()).toBeCloseTo(last.at + last.duration, 6)
   })
 
-  it('bubbleDuration 是 soundDuration 的别名（旧名保留）', () => {
+  it('控制在一秒内（通知不该拖沓）', () => {
+    expect(soundDuration()).toBeLessThan(1)
+  })
+
+  it('bubbleDuration 是 soundDuration 的别名', () => {
     expect(bubbleDuration()).toBe(soundDuration())
+  })
+})
+
+describe('包络尾部', () => {
+  it('结尾电平不能太轻（早期版本 -23dB，后半段等于静音）', () => {
+    for (const voice of voiceSchedule()) {
+      const tail = envelopeTail(voice)
+      // -30dB 约等于 0.032；要明显高于这个才听得见
+      expect(tail).toBeGreaterThan(0.05)
+    }
+  })
+
+  it('淡出起点在音的内部（不会算到音外面去）', () => {
+    const voice = { at: 0, f0: 440, duration: 0.5, decay: 5 }
+    expect(envelopeTail(voice, 0.06)).toBeGreaterThan(0)
+    expect(envelopeTail(voice, 0.06)).toBeLessThanOrEqual(1)
   })
 })
 
@@ -133,86 +160,103 @@ describe('音量夹取', () => {
     expect(clampVolume(Number.NaN)).toBe(DEFAULT_VOLUME)
   })
 
-  it('超出 0..1 的值被夹到边界', () => {
+  it('超出 0..1 夹到边界', () => {
     expect(clampVolume(-1)).toBe(0)
     expect(clampVolume(2)).toBe(1)
-    expect(clampVolume(0.35)).toBe(0.35)
+    expect(clampVolume(0.4)).toBe(0.4)
   })
 })
 
-describe('水泡排程', () => {
-  it('4 声泡泡 + 1 声鲸鸣，共 5 个振荡器', () => {
+describe('混响脉冲响应', () => {
+  it('长度按采样率与秒数算，且首尾能量递减', () => {
+    const ir = reverbImpulse(48_000, 0.3)
+    expect(ir).toHaveLength(14_400)
+    const head = ir.slice(0, 1_500).reduce((sum, v) => sum + Math.abs(v), 0)
+    const tail = ir.slice(-1_500).reduce((sum, v) => sum + Math.abs(v), 0)
+    expect(head).toBeGreaterThan(tail)
+  })
+
+  it('同一参数两次生成的 IR 完全一致（固定种子）', () => {
+    expect(Array.from(reverbImpulse(44_100, 0.2))).toEqual(Array.from(reverbImpulse(44_100, 0.2)))
+  })
+})
+
+describe('排程', () => {
+  it('每个音建四个分音（基频 + 二三次谐波 + 低八度 sub）', () => {
     const { ctx, log } = fakeContext()
     scheduleBubbles(ctx, 100)
-    expect(log.filter((entry) => entry[0] === 'osc.start')).toHaveLength(bubbleSchedule().length + 1)
+    expect(log.filter((e) => e[0] === 'osc.start')).toHaveLength(voiceSchedule().length * 4)
   })
 
-  it('低通滤波接在输出链上，截止频率是 WATER_LOWPASS_HZ（削刺耳泛音但保住主体）', () => {
+  it('关键：频率只设一次，绝不排任何频率斜坡（斜坡 = 磁带变速）', () => {
     const { ctx, log } = fakeContext()
     scheduleBubbles(ctx, 100)
-    expect(log).toContainEqual(['filter.freq.set', WATER_LOWPASS_HZ, 100])
-    expect(log).toContainEqual(['filter.Q.set', 0.9, 100])
+    const freqRamps = log.filter((e) => typeof e[0] === 'string'
+      && e[0].startsWith('freq') && (e[0].endsWith('.exp') || e[0].endsWith('.linear')))
+    expect(freqRamps).toEqual([])
   })
 
-  it('低通截止频率明显高于气泡基频（压太低会把基频泛音一起削掉，音量塌下去）', () => {
-    const highestBubble = Math.max(...bubbleSchedule().map((note) => note.toHz))
-    expect(WATER_LOWPASS_HZ).toBeGreaterThan(highestBubble * 2)
+  it('低八度 sub 排进去了（大鲸鱼体型感的来源）', () => {
+    const { ctx, oscillatorFreqs } = fakeContext()
+    scheduleBubbles(ctx, 100)
+    for (const voice of voiceSchedule()) {
+      expect(oscillatorFreqs).toContain(voice.f0)
+      expect(oscillatorFreqs).toContain(voice.f0 * 2)
+      expect(oscillatorFreqs).toContain(voice.f0 * 3)
+      expect(oscillatorFreqs).toContain(voice.f0 / 2)
+    }
   })
 
-  it('音量写进 masterGain（首个增益节点就是总线）', () => {
-    const { ctx, log } = fakeContext()
-    scheduleBubbles(ctx, 100, 0.35)
-    expect(log).toContainEqual(['gain1.set', 0.35, 100])
-  })
-
-  it('音量缺省时用 DEFAULT_VOLUME', () => {
+  it('分音幅度按常量给：二次 0.22 / 三次 0.07 / sub 0.35', () => {
     const { ctx, log } = fakeContext()
     scheduleBubbles(ctx, 100)
+    const levels = log.filter((e) => typeof e[0] === 'string' && e[0].endsWith('.set'))
+      .map((e) => e[1] as number)
+    expect(levels).toContain(SECOND_HARMONIC)
+    expect(levels).toContain(THIRD_HARMONIC)
+    expect(levels).toContain(SUB_LEVEL)
+  })
+
+  it('所有振荡器都是正弦（不引入方波/锯齿的电子感）', () => {
+    const { ctx, oscillatorTypes } = fakeContext()
+    scheduleBubbles(ctx, 100)
+    expect(new Set(oscillatorTypes)).toEqual(new Set(['sine']))
+  })
+
+  it('两级低通串联（24dB/oct），截止 LOWPASS_HZ', () => {
+    const { ctx, log, filterTypes } = fakeContext()
+    scheduleBubbles(ctx, 100)
+    expect(filterTypes).toEqual(['lowpass', 'lowpass'])
+    expect(log.filter((e) => e[0] === 'filter.freq.set')).toHaveLength(2)
+    expect(log).toContainEqual(['filter.freq.set', LOWPASS_HZ, 100])
+  })
+
+  it('起音 30ms：包络线性爬到 1 的时间点正确', () => {
+    const { ctx, log } = fakeContext()
+    scheduleBubbles(ctx, 100)
+    const first = voiceSchedule()[0]
     expect(log).toContainEqual(['gain1.set', DEFAULT_VOLUME, 100])
+    // 每个音一个包络，第一个包络从 gain 之后开始编号；用线性爬升的数值与时刻断言
+    const rise = log.filter((e) => typeof e[0] === 'string' && e[0].endsWith('.linear') && e[1] === 1)
+    expect(rise).toContainEqual([expect.stringMatching(/^gain\d+\.linear$/), 1, 100 + first.at + ATTACK_SECONDS])
   })
 
-  it('每个气泡排了起始频率与收尾频率', () => {
+  it('混响湿声比例是 REVERB_MIX', () => {
     const { ctx, log } = fakeContext()
     scheduleBubbles(ctx, 100)
-    const first = bubbleSchedule()[0]
-    expect(log).toContainEqual(['freq.set', first.fromHz, 100])
-    expect(log).toContainEqual(['freq.ramp', first.toHz, 100 + first.duration])
+    // 湿声是唯一以 REVERB_MIX 为起始值的增益（干路是 1 - REVERB_MIX）
+    const wetSets = log.filter((e) => typeof e[0] === 'string'
+      && e[0].endsWith('.set') && e[1] === REVERB_MIX)
+    expect(wetSets.length).toBeGreaterThan(0)
   })
 
-  it('气泡用三角波（有泛音，低通才滤得出水下感），鲸鸣用正弦（纯净低沉）', () => {
-    const { ctx, types } = fakeContext()
-    scheduleBubbles(ctx, 100)
-    const bubbleCount = bubbleSchedule().length
-    // 前 bubbleCount 个是气泡，最后 1 个是鲸鸣
-    expect(types.slice(0, bubbleCount)).toEqual(Array.from({ length: bubbleCount }, () => 'triangle'))
-    expect(types[types.length - 1]).toBe('sine')
-  })
-
-  it('气泡包络：极小值起、8ms 冲到峰值、末尾回落', () => {
+  it('没有 biquad / convolver 的环境安静退化，仍然发声', () => {
     const { ctx, log } = fakeContext()
+    delete (ctx as { createBiquadFilter?: unknown }).createBiquadFilter
+    delete (ctx as { createConvolver?: unknown }).createConvolver
     scheduleBubbles(ctx, 100)
-    const first = bubbleSchedule()[0]
-    // 第一个产生的增益是 master，第二个才是首个气泡的包络
-    expect(log).toContainEqual(['gain2.set', 0.0001, 100])
-    expect(log).toContainEqual(['gain2.ramp', first.peak, 100 + 0.008])
-    expect(log).toContainEqual(['gain2.ramp', 0.0001, 100 + first.duration])
-  })
-
-  it('鲸鸣频率先升后降到两个转折点', () => {
-    const { ctx, log } = fakeContext()
-    scheduleBubbles(ctx, 100)
-    const whale = whaleVoice()
-    const start = 100 + whale.at
-    expect(log).toContainEqual(['freq.set', whale.fromHz, start])
-    expect(log).toContainEqual(['freq.ramp', whale.peakHz, start + whale.duration * 0.4])
-    expect(log).toContainEqual(['freq.ramp', whale.toHz, start + whale.duration])
-  })
-
-  it('排程起点偏移生效', () => {
-    const { ctx, log } = fakeContext()
-    scheduleBubbles(ctx, 50)
-    const second = bubbleSchedule()[1]
-    expect(log).toContainEqual(['osc.start', 50 + second.at])
+    expect(log.filter((e) => e[0] === 'osc.start').length).toBeGreaterThan(0)
+    expect(log.some((e) => e[0] === 'convolver.connect')).toBe(false)
   })
 })
 
@@ -222,33 +266,33 @@ describe('播放分流', () => {
     expect(playSound('system')).toBe(false)
   })
 
-  it('bubble 在没有 AudioContext 的环境里返回 false 而不是抛错', () => {
+  it('whale 与旧别名 bubble 都会发声', () => {
+    const { ctx } = fakeContext()
+    const Ctor = function Ctor() { return ctx } as unknown as new () => AudioContextLike
+    expect(playSound('whale', { factory: Ctor })).toBe(true)
+    expect(playSound('bubble', { factory: Ctor })).toBe(true)
+  })
+
+  it('没有 AudioContext 时返回 false 而不是抛错', () => {
     const saved = (globalThis as { AudioContext?: unknown }).AudioContext
     delete (globalThis as { AudioContext?: unknown }).AudioContext
     try {
-      expect(playSound('bubble')).toBe(false)
+      expect(playSound('whale')).toBe(false)
     } finally {
       if (saved !== undefined) (globalThis as { AudioContext?: unknown }).AudioContext = saved
     }
   })
 
-  it('bubble 构造失败（自动播放策略等）时返回 false 不抛', () => {
+  it('构造失败（自动播放策略等）返回 false 不抛', () => {
     const Failing = function Failing() { throw new Error('blocked') } as unknown as new () => AudioContextLike
-    expect(playSound('bubble', { factory: Failing })).toBe(false)
-  })
-
-  it('bubble 构造成功时排程并返回 true', () => {
-    const { ctx, log } = fakeContext()
-    const Ctor = function Ctor() { return ctx } as unknown as new () => AudioContextLike
-    expect(playSound('bubble', { factory: Ctor })).toBe(true)
-    expect(log.filter((entry) => entry[0] === 'osc.start')).toHaveLength(bubbleSchedule().length + 1)
+    expect(playSound('whale', { factory: Failing })).toBe(false)
   })
 
   it('音量参数透传到 masterGain', () => {
     const { ctx, log } = fakeContext()
     const Ctor = function Ctor() { return ctx } as unknown as new () => AudioContextLike
-    playSound('bubble', { factory: Ctor, volume: 1 })
-    expect(log).toContainEqual(['gain1.set', 1, 100.01])
+    playSound('whale', { factory: Ctor, volume: 0.5 })
+    expect(log).toContainEqual(['gain1.set', 0.5, 100.01])
   })
 
   it('suspend 状态下尝试唤醒，唤醒失败不影响排程', () => {
@@ -256,7 +300,7 @@ describe('播放分流', () => {
     const resume = vi.fn(() => Promise.reject(new Error('nope')))
     const suspended: AudioContextLike = { ...ctx, state: 'suspended', resume }
     const Ctor = function Ctor() { return suspended } as unknown as new () => AudioContextLike
-    expect(playSound('bubble', { factory: Ctor })).toBe(true)
+    expect(playSound('whale', { factory: Ctor })).toBe(true)
     expect(resume).toHaveBeenCalled()
   })
 })

@@ -7,7 +7,7 @@ import type { SoundKind } from './contract.ts'
 
 export type { SoundKind }
 
-export const SOUND_KINDS: readonly SoundKind[] = ['none', 'system', 'bubble']
+export const SOUND_KINDS: readonly SoundKind[] = ['none', 'system', 'whale', 'bubble']
 
 export interface NotifyConfig {
   /** 总开关。关掉后插件仍装载，但一条通知也不发。 */
@@ -33,16 +33,18 @@ export interface NotifyConfig {
    * 提示音。
    * · `none`：静音（系统通知也不响）
    * · `system`：只让系统通知自带提示音响（默认，最省事）
-   * · `bubble`：静音系统通知，改由客户端用 Web Audio 合成一串「小鱼吐泡泡」的水泡声
+   * · `whale`：静音系统通知，改由客户端用 Web Audio 合成鲸鱼音
+   *   （大六度上行 + 低八度 sub，中性、不强提示、不发闷）
+   * · `bubble`：早期名字，保留为 `whale` 的别名
    *
-   * `bubble` 走实时合成而不是音频文件：DSH 的 package-asset 路由只服务图片，
-   * 音频没法作为包内资源分发。
+   * 合成而不是音频文件：DSH 的 package-asset 路由只服务图片，音频没法作为
+   * 包内资源分发。
    */
   sound: SoundKind
   /**
-   * 提示音音量（0..1），只对 `sound: bubble` 生效。
+   * 提示音音量（0..1），只对合成音效（`whale` / `bubble`）生效。
    * 是插件这一层的唯一音量旋钮，最终音量 = 本值 × 系统音量。
-   * 默认 1（给足）：低频段在小音量下主观响度衰减很快，留余量反而听不见。
+   * 默认 1（给足）：留「安全余量」的结果往往是听不见。
    */
   soundVolume: number
 }

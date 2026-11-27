@@ -2,126 +2,140 @@
 //
 // 为什么合成而不是放音频文件：DSH 的 package-asset 路由只服务图片
 // （PACKAGE_ASSET_MEDIA_TYPES 只有 svg/png/webp/jpg/jpeg），音频没法作为
-// 包内资源走 plugins/<pkg>/assets/ 那条路。Web Audio 实时合成零资源、零体积、
-// 跨平台一致，且能精确控制音色。
+// 包内资源走 plugins/<pkg>/assets/ 那条路。Web Audio 实时合成零资源、零体积。
 //
-// 音色目标：水下的鲸鱼泡泡声。四个设计决定：
-//   ① 频段选在 380~700Hz（不是更低）：低频更「沉」，但等响曲线下低频的主观
-//      响度衰减极快（200Hz 只有 1.5kHz 的八分之一），压到 180Hz 会直接听不见。
-//      刺耳感来自 2~4kHz，400~700Hz 既饱满又不刺，是「听得清」和「不尖」的交点；
-//   ② 三角波而非正弦：纯正弦没有泛音，低通滤波等于没滤。三角波带奇次泛音，
-//      经低通削掉高频泛音后留下圆润的「闷」音色，这才有闷在水里的味道；
-//   ③ 低通滤波放在 1800Hz：只削掉刺耳的高次泛音，保留 400~700Hz 的能量。
-//      截止频率压太低（900Hz）会把基频泛音一起削掉，音量跟着塌；
-//   ④ 鲸鱼尾音：4 声泡泡之后跟一声低沉、缓慢、先升后降的鲸鸣（约 0.36 秒），
-//      音调虽然低但增益抬高补偿等响度衰减，只做记忆点，不抢泡泡的主角位。
+// ── 这个音效是怎么定下来的（留档，避免以后又改回错路）──────────────────
 //
-// 音量链：每声的 peak × masterGain(volume) × 系统音量。volume 来自
-// 配置项 soundVolume（0..1，默认 0.8），是插件这一层唯一可调的旋钮。
+// 设计目标：有辨识度、中性、不强提示、不带负面情绪、贴合 DeepSeek 的大鲸鱼形象。
+// 对应的声学决定：
+//   · 大六度（D4 → B4）上行。大六度开阔明亮但不带「判定感」（八度有结论感，
+//     大三度偏「高兴」，小三度偏「忧伤」）；上行 = 积极，且全程不回落。
+//   · 低八度 sub（f0/2，比例 0.35）。人耳用低频能量判断「体型大小」，这是「大鲸鱼」
+//     的来源；判音高靠基频，判大小靠低频。
+//   · 起音 30ms（平滑 S 形）。软起音几乎察觉不到起始瞬间，所以不强打扰。
+//   · 24dB/oct 低通（2200Hz）。削掉刺耳的高次谐波，留下温暖厚实的音色。
+//   · 全程零滑音。音高恒定，只在两个音之间瞬间跳变。
 //
-// 拆成两层便于单测：
-//   · bubbleSchedule() / whaleVoice() 纯函数，给出音符参数（node 环境可测）
-//   · playSound() 真正碰 AudioContext（浏览器里跑，注入工厂以便测试）
+// ⚠ 零滑音是硬约束，不是偏好：做扫频 / 颤音 / 音高包络会直接产生「磁带机变速」
+//   的听感（多轮实测确认）。tests/sound.spec.ts 里有机械护栏禁止排频率斜坡。
+//
+// ⚠ 尾巴长度也要守住：衰减率按「结尾停在 -26dB 左右」定，再留 60ms 淡出。
+//   衰减太慢会让后半段等于静音（早期版本 1.18s 里有 0.4s 听不见），太急会截断感。
+//
+// 音量链：每音包络 × masterGain(volume) × 系统音量。volume 来自配置项
+// soundVolume（0..1，默认 1）。
 
 import type { SoundKind } from '../contract.ts'
 
 export type { SoundKind }
 
-export const SOUND_KINDS: readonly SoundKind[] = ['none', 'system', 'bubble']
+/** 可选音效。`bubble` 是早期名字，保留为别名（映射到 whale），避免旧配置校验失败。 */
+export const SOUND_KINDS: readonly SoundKind[] = ['none', 'system', 'whale', 'bubble']
 
-/** 默认音量（0..1）。刻意给到 1.0：这是「最终乘数」，用户想小自己调。 */
+/** 默认音量（0..1）。这是最终的乘数，用户想小自己调。 */
 export const DEFAULT_VOLUME = 1
 
-/** 水声低通的截止频率（Hz）。只削刺耳的高次泛音，保住主体能量。 */
-export const WATER_LOWPASS_HZ = 1800
+/** 起音时长（秒）。30ms 的平滑起音：几乎听不出起始瞬间。 */
+export const ATTACK_SECONDS = 0.03
 
-/** 一个气泡的合成参数。 */
-export interface BubbleVoice {
+/** 低通截止频率（Hz）。两级二阶串联 = 24dB/oct，削刺耳泛音但不发闷。 */
+export const LOWPASS_HZ = 2200
+
+/** 混响湿声比例。0.18 给空间感，再高会糊掉两个音的边界。 */
+export const REVERB_MIX = 0.18
+
+/** 低八度 sub 相对幅度。「大鲸鱼」的体型感来自这里。 */
+export const SUB_LEVEL = 0.35
+
+/** 二次谐波相对幅度。纯正弦太细，0.22 让音色变暖。 */
+export const SECOND_HARMONIC = 0.22
+
+/** 三次谐波相对幅度。只加一点点，避免变亮变电子。 */
+export const THIRD_HARMONIC = 0.07
+
+/** 一个音的合成参数。 */
+export interface Voice {
   /** 相对通知弹出的起始偏移（秒）。 */
   readonly at: number
-  /** 持续时长（秒）。 */
+  /** 基频（Hz）。全程恒定，不滑动。 */
+  readonly f0: number
+  /** 时长（秒）。 */
   readonly duration: number
-  /** 起始频率（Hz）。刻意压低，避免高频的尖锐感。 */
-  readonly fromHz: number
-  /** 结束频率（Hz），略高于起始值：气泡上浮的轻微上扬。 */
-  readonly toHz: number
-  /** 峰值增益（0..1），再乘 masterGain。 */
-  readonly peak: number
-}
-
-/** 鲸鱼尾音的参数：先升后降的缓慢滑音。 */
-export interface WhaleVoice {
-  /** 相对通知弹出的起始偏移（秒）。 */
-  readonly at: number
-  /** 持续时长（秒）。 */
-  readonly duration: number
-  /** 起始频率（Hz）。 */
-  readonly fromHz: number
-  /** 中段最高频率（Hz）。 */
-  readonly peakHz: number
-  /** 收尾频率（Hz），回到低沉。 */
-  readonly toHz: number
-  /** 峰值增益（0..1）。低频等响度衰减大，抬到接近泡泡才听得见。 */
-  readonly peak: number
+  /** 指数衰减速率（每秒）。按结尾电平反推，见 envelopeTail()。 */
+  readonly decay: number
 }
 
 /**
- * 四声泡泡的音符表。
- * 基频逐声微抬（气泡变小、音略高），间隔均匀，峰值略递减，
- * 整体压在低通之下，听感是一串闷在水里的咕嘟。
- * @returns 4 个气泡的合成参数，按时间升序。
+ * 两个音的序列：D4 → B4（大六度上行）。
+ * @returns 2 个音，第二个音略晚起、更长尾。
  */
-export function bubbleSchedule(): readonly BubbleVoice[] {
+export function voiceSchedule(): readonly Voice[] {
   return [
-    { at: 0, duration: 0.15, fromHz: 380, toHz: 520, peak: 0.9 },
-    { at: 0.16, duration: 0.14, fromHz: 430, toHz: 580, peak: 0.82 },
-    { at: 0.31, duration: 0.13, fromHz: 480, toHz: 640, peak: 0.75 },
-    { at: 0.45, duration: 0.12, fromHz: 530, toHz: 700, peak: 0.68 },
+    { at: 0, f0: 293.66, duration: 0.46, decay: 5.8 },
+    { at: 0.26, f0: 493.88, duration: 0.6, decay: 5 },
   ]
 }
 
 /**
- * 泡泡之后的那声鲸鸣。
- * 低沉（150→195→140Hz）、缓慢（0.36 秒）。低频在等响曲线上主观响度衰减很多，
- * 所以增益抬到和泡泡接近才听得见；它是「鲸鱼」的记忆点，不该只有泡泡的三成。
- * @returns 尾音参数。
- */
-export function whaleVoice(): WhaleVoice {
-  return { at: 0.6, duration: 0.36, fromHz: 150, peakHz: 195, toHz: 140, peak: 0.75 }
-}
-
-/**
- * 整段提示音的总时长（秒）。
- * @returns 鲸鸣结束的时刻。
+ * 音效本体总时长（秒）：最后一个音结束的时刻，不含混响尾巴。
+ * @returns 0.86 秒。
  */
 export function soundDuration(): number {
-  const whale = whaleVoice()
-  return whale.at + whale.duration
+  const voices = voiceSchedule()
+  const last = voices[voices.length - 1]
+  return last.at + last.duration
 }
 
-/**
- * 整段提示音的总时长（秒）。保留旧名，语义同 soundDuration。
- * @returns 鲸鸣结束的时刻。
- */
+/** 旧名保留，语义同 soundDuration。 */
 export function bubbleDuration(): number {
   return soundDuration()
 }
 
-/** 播放所需的最小 AudioContext 形状（只取本模块用到的成员）。 */
-export interface AudioContextLike {
-  readonly currentTime: number
-  readonly state: string
-  resume: () => Promise<void>
-  createOscillator: () => OscillatorLike
-  createGain: () => GainLike
-  createBiquadFilter: () => BiquadFilterLike
-  destination: unknown
-  close: () => Promise<void>
+/**
+ * 一个音在淡出起点处的电平（指数衰减到该点，之后线性降到 0）。
+ * @param voice - 音的合成参数。
+ * @param fadeSeconds - 末尾淡出时长（秒）。
+ * @returns 0..1 的电平。
+ */
+export function envelopeTail(voice: Voice, fadeSeconds = 0.06): number {
+  const fadeStart = Math.max(0, voice.duration - fadeSeconds)
+  return Math.exp(-voice.decay * fadeStart)
 }
+
+/** 把音量夹到合法区间；非数字回落默认值。 */
+export function clampVolume(volume: number | undefined): number {
+  if (typeof volume !== 'number' || Number.isNaN(volume)) return DEFAULT_VOLUME
+  return Math.min(1, Math.max(0, volume))
+}
+
+/**
+ * 生成混响脉冲响应：指数衰减噪声，低通后作为 convolver 的 IR。
+ * 固定种子，保证每次构建的 IR 一致（听感不漂移，便于排查）。
+ * @param sampleRate - 采样率。
+ * @param seconds - 混响长度（秒）。0.32 够给空间感，再长会把两个音糊在一起。
+ * @returns 单声道 IR 采样。
+ */
+export function reverbImpulse(sampleRate: number, seconds = 0.32): Float32Array {
+  const n = Math.max(1, Math.floor(sampleRate * seconds))
+  const out = new Float32Array(n)
+  let seed = 0x7a3c1
+  let lp = 0
+  const a = Math.exp((-2 * Math.PI * 1800) / sampleRate)
+  for (let i = 0; i < n; i += 1) {
+    seed = (seed * 1664525 + 1013904223) >>> 0
+    const white = (seed / 0xffffffff) * 2 - 1
+    lp = a * lp + (1 - a) * white
+    out[i] = lp * Math.exp(-(i / sampleRate) * 11)
+  }
+  return out
+}
+
+// ── Web Audio 最小形状（只取本模块用到的成员，便于单测注入）─────────────
 
 interface AudioParamLike {
   value: number
   setValueAtTime: (value: number, time: number) => void
+  linearRampToValueAtTime: (value: number, time: number) => void
   exponentialRampToValueAtTime: (value: number, time: number) => void
 }
 
@@ -145,31 +159,85 @@ interface BiquadFilterLike {
   connect: (target: unknown) => void
 }
 
+interface AudioBufferLike {
+  getChannelData: (channel: number) => Float32Array
+}
+
+interface ConvolverLike {
+  buffer: AudioBufferLike | null
+  normalize: boolean
+  connect: (target: unknown) => void
+}
+
+/** 播放所需的最小 AudioContext 形状。convolver / buffer / biquad 可缺省。 */
+export interface AudioContextLike {
+  readonly currentTime: number
+  readonly state: string
+  readonly sampleRate: number
+  readonly destination: unknown
+  resume: () => Promise<void>
+  close: () => Promise<void>
+  createOscillator: () => OscillatorLike
+  createGain: () => GainLike
+  createBiquadFilter?: () => BiquadFilterLike
+  createConvolver?: () => ConvolverLike
+  createBuffer?: (channels: number, length: number, sampleRate: number) => AudioBufferLike
+}
+
 /** AudioContext 构造器（浏览器全局；Electron 渲染进程里也有）。 */
 type AudioContextCtor = new () => AudioContextLike
 
-/** 把音量夹到合法区间；非数字回落默认值。 */
-export function clampVolume(volume: number | undefined): number {
-  if (typeof volume !== 'number' || Number.isNaN(volume)) return DEFAULT_VOLUME
-  return Math.min(1, Math.max(0, volume))
-}
-
-/** 一串音符共用的输出链：masterGain(音量) → 低通(水下感) → destination。 */
+/**
+ * 建输出链：masterGain → 低通 → 干路 / 混响湿路 → destination。
+ * @param ctx - AudioContext。
+ * @param volume - 音量（0..1）。
+ * @param baseTime - 排程起点。
+ * @returns 所有音接入的 masterGain。
+ */
 function buildOutputChain(ctx: AudioContextLike, volume: number, baseTime: number): GainLike {
   const master = ctx.createGain()
   master.gain.setValueAtTime(clampVolume(volume), baseTime)
-  const water = ctx.createBiquadFilter()
-  water.type = 'lowpass'
-  water.frequency.setValueAtTime(WATER_LOWPASS_HZ, baseTime)
-  // Q 略高于 0.707：截止点附近一点点谐振，听感更「水」，但不至于发闷
-  water.Q.setValueAtTime(0.9, baseTime)
-  master.connect(water)
-  water.connect(ctx.destination)
+
+  // 24dB/oct 低通：两级二阶串联。环境没有 biquad 时安静跳过，主音照发。
+  let tail: unknown = master
+  if (ctx.createBiquadFilter !== undefined) {
+    for (let stage = 0; stage < 2; stage += 1) {
+      const filter = ctx.createBiquadFilter()
+      filter.type = 'lowpass'
+      filter.frequency.setValueAtTime(LOWPASS_HZ, baseTime)
+      // Q 取 0.707：两级都按 Butterworth 串联，通带平坦、无谐振峰
+      filter.Q.setValueAtTime(0.707, baseTime)
+      ;(tail as { connect: (target: unknown) => void }).connect(filter)
+      tail = filter
+    }
+  }
+
+  const dry = ctx.createGain()
+  dry.gain.setValueAtTime(1 - REVERB_MIX, baseTime)
+  ;(tail as { connect: (target: unknown) => void }).connect(dry)
+  dry.connect(ctx.destination)
+
+  if (ctx.createConvolver !== undefined && ctx.createBuffer !== undefined) {
+    try {
+      const impulse = reverbImpulse(ctx.sampleRate)
+      const buffer = ctx.createBuffer(1, impulse.length, ctx.sampleRate)
+      buffer.getChannelData(0).set(impulse)
+      const convolver = ctx.createConvolver()
+      convolver.buffer = buffer
+      convolver.normalize = true
+      const wet = ctx.createGain()
+      wet.gain.setValueAtTime(REVERB_MIX, baseTime)
+      ;(tail as { connect: (target: unknown) => void }).connect(convolver)
+      convolver.connect(wet)
+      wet.connect(ctx.destination)
+    } catch { /* 混响失败不影响主音 */ }
+  }
+
   return master
 }
 
 /**
- * 在给定上下文上排布整段提示音（4 声泡泡 + 1 声鲸鸣）。
+ * 在给定上下文上排布整段提示音。
  * @param ctx - 已创建的 AudioContext。
  * @param baseTime - 排程起点（通常是 ctx.currentTime）。
  * @param volume - 音量（0..1），缺省用 DEFAULT_VOLUME。
@@ -177,61 +245,54 @@ function buildOutputChain(ctx: AudioContextLike, volume: number, baseTime: numbe
 export function scheduleBubbles(ctx: AudioContextLike, baseTime: number, volume?: number): void {
   const master = buildOutputChain(ctx, clampVolume(volume), baseTime)
 
-  for (const voice of bubbleSchedule()) {
+  for (const voice of voiceSchedule()) {
     const start = baseTime + voice.at
+    const attackEnd = start + ATTACK_SECONDS
+    const fadeStart = start + Math.max(ATTACK_SECONDS, voice.duration - 0.06)
     const end = start + voice.duration
-    const osc = ctx.createOscillator()
-    const gain = ctx.createGain()
-    // 三角波带奇次泛音：经低通削掉高频泛音后才有「闷在水里」的圆润感。
-    // 纯正弦没有泛音，低通等于没滤，听起来是干的电子音。
-    osc.type = 'triangle'
-    osc.frequency.setValueAtTime(voice.fromHz, start)
-    // 轻微上行：气泡上浮的感觉，幅度刻意收窄（刺耳感来自大幅高频扫频）
-    osc.frequency.exponentialRampToValueAtTime(voice.toHz, end)
-    // 8ms 起音（比之前的 4ms 柔和），其余时间指数衰减（不能到 0）
-    gain.gain.setValueAtTime(0.0001, start)
-    gain.gain.exponentialRampToValueAtTime(voice.peak, start + 0.008)
-    gain.gain.exponentialRampToValueAtTime(0.0001, end)
-    osc.connect(gain)
-    gain.connect(master)
-    osc.start(start)
-    osc.stop(end + 0.01)
-  }
 
-  // 鲸鸣：缓慢起音、先升后降、音调极低
-  const whale = whaleVoice()
-  const whaleStart = baseTime + whale.at
-  const whalePeak = whaleStart + whale.duration * 0.4
-  const whaleEnd = whaleStart + whale.duration
-  const whaleOsc = ctx.createOscillator()
-  const whaleGain = ctx.createGain()
-  // 鲸鸣用正弦：只要低沉纯净的「呜」，不要泛音
-  whaleOsc.type = 'sine'
-  whaleOsc.frequency.setValueAtTime(whale.fromHz, whaleStart)
-  whaleOsc.frequency.exponentialRampToValueAtTime(whale.peakHz, whalePeak)
-  whaleOsc.frequency.exponentialRampToValueAtTime(whale.toHz, whaleEnd)
-  // 60ms 慢起音：鲸鸣要「浮出来」，不是「砸下来」
-  whaleGain.gain.setValueAtTime(0.0001, whaleStart)
-  whaleGain.gain.exponentialRampToValueAtTime(whale.peak, whaleStart + 0.06)
-  whaleGain.gain.exponentialRampToValueAtTime(0.0001, whaleEnd)
-  whaleOsc.connect(whaleGain)
-  whaleGain.connect(master)
-  whaleOsc.start(whaleStart)
-  whaleOsc.stop(whaleEnd + 0.01)
+    const envelope = ctx.createGain()
+    envelope.gain.setValueAtTime(0.0001, start)
+    envelope.gain.linearRampToValueAtTime(1, attackEnd)
+    envelope.gain.exponentialRampToValueAtTime(Math.max(0.0001, envelopeTail(voice)), fadeStart)
+    // 末尾线性降到 0，避免突然截断产生「咔」声
+    envelope.gain.linearRampToValueAtTime(0, end)
+    envelope.connect(master)
+
+    // 四个分音：基频 + 二次 + 三次谐波 + 低八度 sub。
+    // 频率全部只设一次（零滑音），靠各自的固定增益混合出音色。
+    const partials: Array<{ freq: number; level: number }> = [
+      { freq: voice.f0, level: 1 },
+      { freq: voice.f0 * 2, level: SECOND_HARMONIC },
+      { freq: voice.f0 * 3, level: THIRD_HARMONIC },
+      { freq: voice.f0 / 2, level: SUB_LEVEL },
+    ]
+    for (const partial of partials) {
+      const osc = ctx.createOscillator()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(partial.freq, start)
+      const gain = ctx.createGain()
+      gain.gain.setValueAtTime(partial.level, start)
+      osc.connect(gain)
+      gain.connect(envelope)
+      osc.start(start)
+      osc.stop(end + 0.02)
+    }
+  }
 }
 
 /**
  * 按配置播放提示音。
  * @param kind - 要播放的音效；`none` / `system` 都不在本模块发声
- *   （`system` 交给系统通知自带的提示音）。
- * @param options - `volume`（0..1，缺省 0.8）；`factory` 用于单测注入。
+ *   （`system` 交给系统通知自带提示音）；`bubble` 是 `whale` 的旧别名。
+ * @param options - `volume`（0..1，缺省 1）；`factory` 用于单测注入。
  * @returns 是否真的排上了播放（false = 环境不支持或被浏览器策略挡住）。
  */
 export function playSound(
   kind: SoundKind,
   options: { volume?: number; factory?: AudioContextCtor } = {},
 ): boolean {
-  if (kind !== 'bubble') return false
+  if (kind !== 'whale' && kind !== 'bubble') return false
   const Ctor = options.factory ?? (globalThis as { AudioContext?: AudioContextCtor }).AudioContext
   if (Ctor === undefined) return false
   let ctx: AudioContextLike
@@ -244,8 +305,8 @@ export function playSound(
     // 被自动播放策略挂起时尽量唤醒；唤醒失败也照样排程，恢复后仍会响
     if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
     scheduleBubbles(ctx, ctx.currentTime + 0.01, options.volume)
-    // 播完就关，避免每次通知都攒一个常驻 AudioContext
-    const lifetime = (soundDuration() + 0.25) * 1000
+    // 播完就关，避免每次通知都攒一个常驻 AudioContext（混响尾巴算进去）
+    const lifetime = (soundDuration() + 0.6) * 1000
     setTimeout(() => { void ctx.close().catch(() => {}) }, lifetime)
     return true
   } catch {
