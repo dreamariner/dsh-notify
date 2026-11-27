@@ -231,26 +231,38 @@ pnpm verify:notify "你的提示词"     # 自定义
 
 ```
 packages/dsh-notify/
-  src/index.ts         宿主半边：订阅会话事件 → 决策 → 推通知载荷
-  src/config.ts        配置 schema（九字段全 volatile）+ 校验 + readConfig 拍平
-  src/turn-watcher.ts  通知决策纯逻辑（四道闸，可单测）
-  src/session-state.ts 会话事件折叠纯逻辑（回合级状态每回合重置，可单测）
-  src/notify-bus.ts    宿主侧通知总线（推给客户端；没人订阅就丢弃）
-  src/runtime.ts       宿主运行时共享状态（Remote 与 apply 之间交接配置和日志器）
-  src/remote.ts        Typert wire 契约：通知流
-  src/contract.ts      wire 契约类型（公开类型子路径 ./types）
-  src/client/index.tsx 客户端半边：接通知流 → 弹系统通知 → 点横幅切回会话；
-                        并把配置面板注册进 plugins.bundle.config 插槽
-  src/client/config-panel.tsx  配置面板（9 个参数的表单 + 音效试听）
-  src/client/ui-styles.ts      复制件样式注入（foundation 必须排第一位）
-  src/client/ui/               dsh-ui-cell 复制件（checkbox / switch / slider / select /
-                               input / field / card / button / separator / tag）
-  src/client/session-jump.ts  点横幅切会话的纯逻辑（可单测）
-  src/client/notification-options.ts  通知选项映射纯逻辑（sound → silent，可单测）
-  src/client/sound.ts  鲸鱼音效：Web Audio 合成（大六度上行 + 低八度 sub）
-  tsdown.host.config.ts / tsdown.client.config.ts  两段构建（host 段先生成 wire 契约，
-                        client 段再内联它，顺序不能反，见 AGENTS.md 红线）
-packages/protocol/     wire 协议声明源（git 子模块）
+├── src/                            # 插件源码（host 半边 + client 半边）
+│   ├── index.ts                    # 宿主半边：订阅会话事件 → 决策 → 推通知载荷
+│   ├── config.ts                   # 配置 schema（九字段全 volatile）+ 校验 + readConfig 拍平
+│   ├── turn-watcher.ts             # 通知决策纯逻辑（四道闸，可单测）
+│   ├── session-state.ts            # 会话事件折叠纯逻辑（回合级状态每回合重置，可单测）
+│   ├── notify-bus.ts               # 宿主侧通知总线（推给客户端；没人订阅就丢弃）
+│   ├── runtime.ts                  # 宿主运行时共享状态（Remote 与 apply 之间交接配置和日志器）
+│   ├── remote.ts                   # Typert wire 契约：通知流
+│   ├── contract.ts                 # wire 契约类型（公开类型子路径 ./types）
+│   ├── types.ts                    # ./types 子路径的类型转发壳
+│   ├── logger.ts                   # 双写日志器（console + $DSH_HOME/logs/dsh-notify.log）
+│   └── client/                     # 浏览器半边
+│       ├── index.tsx               # 入口：接通知流 → 弹系统通知 → 点横幅切回会话；注册配置插槽
+│       ├── config-panel.tsx        # 配置面板（9 个参数的表单 + 音效试听）
+│       ├── ui-styles.ts            # 复制件样式注入（foundation 必须排第一位）
+│       ├── ui/                     # dsh-ui-cell 复制件（button / card / checkbox / field /
+│       │                           #   input / select / separator / slider / switch / tag）
+│       ├── session-jump.ts         # 点横幅切会话的纯逻辑（可单测）
+│       ├── notification-options.ts # 通知选项映射纯逻辑（sound → silent，可单测）
+│       └── sound.ts                # 鲸鱼音效：Web Audio 合成（大六度上行 + 低八度 sub）
+├── tests/                          # 单测与机械护栏（峰值 / 接线 / volatile / 依赖纪律 / 包形态…）
+├── locale/                         # 插件元信息（en / zh）
+├── cordis.patch.yml                # 自挂载声明（- insert: 把自己挂进插件树）
+├── icon.svg                        # 插件图标（Plugin Manager 与 Settings 展示）
+├── tsdown.host.config.ts           # host 段构建（先生成 wire 契约）
+├── tsdown.client.config.ts         # client 段构建（内联当轮生成的契约；两段顺序不能反，见 AGENTS.md 红线）
+├── tsdown.shared.ts                # 两段共享常量（EXTERNALS：宿主模块表供给清单）
+└── tsdown.config.ts                # pnpm dev 的 watch 配置
+
+packages/protocol/                  # wire 协议声明源（git 子模块，勿改内容）
+scripts/                            # 仓根脚本：ensure-protocol（装协议依赖）/
+                                    #   verify-notify（真机验收）/ preview-sound（离线渲染音效 WAV）
 ```
 
 ## 发布
