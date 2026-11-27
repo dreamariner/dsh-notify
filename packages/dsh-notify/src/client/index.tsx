@@ -40,7 +40,7 @@ interface NotifyPayload {
   sessionId?: string
   /** 提示音种类；缺省按 `system` 处理。 */
   sound?: SoundKind
-  /** 提示音音量（0..1），只对 bubble 生效。 */
+  /** 提示音音量（0..1），只对 whale 生效。 */
   soundVolume?: number
 }
 
@@ -78,7 +78,7 @@ function postNotification(payload: NotifyPayload, onClick: (sessionId: string) =
     // 普通浏览器里权限还是 default 时不弹：会弹权限询问框，打断正在做的事。
     if (Notification.permission === 'default' && !inElectron()) return false
     const notification = new Notification(payload.title, notificationOptions(payload))
-    // bubble 档下系统提示音已静音（silent: true），这里补上合成的水泡声。
+    // whale 档下系统提示音已静音（silent: true），这里补上合成的鲸鱼音。
     // 合成失败（环境不支持 / 自动播放策略）不影响横幅，所以不看返回值。
     playSound(payload.sound ?? 'system', { volume: payload.soundVolume })
     notification.onclick = () => {

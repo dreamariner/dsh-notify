@@ -29,8 +29,8 @@ import type { SoundKind } from '../contract.ts'
 
 export type { SoundKind }
 
-/** 可选音效。`bubble` 是早期名字，保留为别名（映射到 whale），避免旧配置校验失败。 */
-export const SOUND_KINDS: readonly SoundKind[] = ['none', 'system', 'whale', 'bubble']
+/** 可选音效。 */
+export const SOUND_KINDS: readonly SoundKind[] = ['none', 'system', 'whale']
 
 /** 默认音量（0..1）。这是最终的乘数，用户想小自己调。 */
 export const DEFAULT_VOLUME = 1
@@ -84,11 +84,6 @@ export function soundDuration(): number {
   const voices = voiceSchedule()
   const last = voices[voices.length - 1]
   return last.at + last.duration
-}
-
-/** 旧名保留，语义同 soundDuration。 */
-export function bubbleDuration(): number {
-  return soundDuration()
 }
 
 /**
@@ -242,7 +237,7 @@ function buildOutputChain(ctx: AudioContextLike, volume: number, baseTime: numbe
  * @param baseTime - 排程起点（通常是 ctx.currentTime）。
  * @param volume - 音量（0..1），缺省用 DEFAULT_VOLUME。
  */
-export function scheduleBubbles(ctx: AudioContextLike, baseTime: number, volume?: number): void {
+export function scheduleWhale(ctx: AudioContextLike, baseTime: number, volume?: number): void {
   const master = buildOutputChain(ctx, clampVolume(volume), baseTime)
 
   for (const voice of voiceSchedule()) {
@@ -284,7 +279,7 @@ export function scheduleBubbles(ctx: AudioContextLike, baseTime: number, volume?
 /**
  * 按配置播放提示音。
  * @param kind - 要播放的音效；`none` / `system` 都不在本模块发声
- *   （`system` 交给系统通知自带提示音）；`bubble` 是 `whale` 的旧别名。
+ *   （`system` 交给系统通知自带提示音）。
  * @param options - `volume`（0..1，缺省 1）；`factory` 用于单测注入。
  * @returns 是否真的排上了播放（false = 环境不支持或被浏览器策略挡住）。
  */
@@ -292,7 +287,7 @@ export function playSound(
   kind: SoundKind,
   options: { volume?: number; factory?: AudioContextCtor } = {},
 ): boolean {
-  if (kind !== 'whale' && kind !== 'bubble') return false
+  if (kind !== 'whale') return false
   const Ctor = options.factory ?? (globalThis as { AudioContext?: AudioContextCtor }).AudioContext
   if (Ctor === undefined) return false
   let ctx: AudioContextLike
@@ -304,7 +299,7 @@ export function playSound(
   try {
     // 被自动播放策略挂起时尽量唤醒；唤醒失败也照样排程，恢复后仍会响
     if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
-    scheduleBubbles(ctx, ctx.currentTime + 0.01, options.volume)
+    scheduleWhale(ctx, ctx.currentTime + 0.01, options.volume)
     // 播完就关，避免每次通知都攒一个常驻 AudioContext（混响尾巴算进去）
     const lifetime = (soundDuration() + 0.6) * 1000
     setTimeout(() => { void ctx.close().catch(() => {}) }, lifetime)

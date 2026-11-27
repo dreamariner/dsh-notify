@@ -155,10 +155,10 @@ describe('配置范围校验', () => {
     expect(resolveConfig(Config, {}, 'test').sound).toBe('system')
   })
 
-  it('sound 接受 none / system / bubble 三档', () => {
+  it('sound 接受 none / system / whale 三档', () => {
     expect(resolveConfig(Config, { sound: 'none' }, 'test').sound).toBe('none')
     expect(resolveConfig(Config, { sound: 'system' }, 'test').sound).toBe('system')
-    expect(resolveConfig(Config, { sound: 'bubble' }, 'test').sound).toBe('bubble')
+    expect(resolveConfig(Config, { sound: 'whale' }, 'test').sound).toBe('whale')
   })
 
   it('sound 取值不在三档内时校验失败', () => {

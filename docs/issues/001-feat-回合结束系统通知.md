@@ -352,3 +352,8 @@ A/B 验证过：用改动前的客户端产物（commit `89b2615`）重载，同
   单测 27 条，含三条机械护栏：禁止任何频率斜坡、低八度 sub 必须在场、
   结尾电平不得低于 0.05。三门禁全绿（test 95 项 + 1 skip / typecheck / build）；
   真机重启后通知正常发出，验收会话复用未新建。
+- 2026-11-27  去掉 `bubble` 兼容别名（林老师指出：没有旧配置，0.1.0 从未发布，不存在
+  需要兼容的安装）。同时把 `scheduleBubbles()` 改名为 `scheduleWhale()`、删掉
+  `bubbleDuration()` 这个多余别名，`sound` 取值收敛为 `none` / `system` / `whale` 三档。
+  源码、测试、README、构建产物均已确认零 `bubble` 残留（产物里的 zod 枚举同步收敛）。
+  三门禁全绿（test 94 项 + 1 skip / typecheck / build）；真机重启后通知正常发出。

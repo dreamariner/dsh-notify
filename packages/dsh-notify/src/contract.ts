@@ -8,10 +8,10 @@
 
 /**
  * 提示音种类。与 config.ts 的 SOUND_KINDS 同一口径。
+ * · `none` / `system`：静音 / 用系统通知自带提示音
  * · `whale`：本插件合成的鲸鱼音（大六度上行 + 低八度 sub）
- * · `bubble`：早期名字，保留为 `whale` 的别名，避免旧配置校验失败
  */
-export type SoundKind = 'none' | 'system' | 'whale' | 'bubble'
+export type SoundKind = 'none' | 'system' | 'whale'
 
 /** 一条通知的载荷（宿主判定后推给客户端，客户端弹系统通知）。 */
 export interface NotifyPayload {
@@ -27,14 +27,14 @@ export interface NotifyPayload {
    */
   sessionId?: string
   /**
-   * 提示音种类：`none` / `system` / `bubble`。
-   * `system` 由系统通知自带提示音发声；`bubble` 让通知本身静音，改由客户端用
-   * Web Audio 合成一串水泡声；缺省按 `system` 处理（与默认配置一致）。
+   * 提示音种类：`none` / `system` / `whale`。
+   * `system` 由系统通知自带提示音发声；`whale` 让通知本身静音，改由客户端用
+   * Web Audio 合成鲸鱼音；缺省按 `system` 处理（与默认配置一致）。
    */
   sound?: SoundKind
   /**
-   * 提示音音量（0..1），只对 `sound: bubble` 生效。
-   * 缺省按 0.8 处理（与默认配置一致）。
+   * 提示音音量（0..1），只对 `sound: whale` 生效。
+   * 缺省按 1 处理（与默认配置一致）。
    */
   soundVolume?: number
 }

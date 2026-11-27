@@ -16,12 +16,11 @@ import {
   SECOND_HARMONIC,
   SUB_LEVEL,
   THIRD_HARMONIC,
-  bubbleDuration,
   clampVolume,
   envelopeTail,
   playSound,
   reverbImpulse,
-  scheduleBubbles,
+  scheduleWhale,
   soundDuration,
   voiceSchedule,
   type AudioContextLike,
@@ -133,9 +132,6 @@ describe('总时长', () => {
     expect(soundDuration()).toBeLessThan(1)
   })
 
-  it('bubbleDuration 是 soundDuration 的别名', () => {
-    expect(bubbleDuration()).toBe(soundDuration())
-  })
 })
 
 describe('包络尾部', () => {
@@ -184,13 +180,13 @@ describe('混响脉冲响应', () => {
 describe('排程', () => {
   it('每个音建四个分音（基频 + 二三次谐波 + 低八度 sub）', () => {
     const { ctx, log } = fakeContext()
-    scheduleBubbles(ctx, 100)
+    scheduleWhale(ctx, 100)
     expect(log.filter((e) => e[0] === 'osc.start')).toHaveLength(voiceSchedule().length * 4)
   })
 
   it('关键：频率只设一次，绝不排任何频率斜坡（斜坡 = 磁带变速）', () => {
     const { ctx, log } = fakeContext()
-    scheduleBubbles(ctx, 100)
+    scheduleWhale(ctx, 100)
     const freqRamps = log.filter((e) => typeof e[0] === 'string'
       && e[0].startsWith('freq') && (e[0].endsWith('.exp') || e[0].endsWith('.linear')))
     expect(freqRamps).toEqual([])
@@ -198,7 +194,7 @@ describe('排程', () => {
 
   it('低八度 sub 排进去了（大鲸鱼体型感的来源）', () => {
     const { ctx, oscillatorFreqs } = fakeContext()
-    scheduleBubbles(ctx, 100)
+    scheduleWhale(ctx, 100)
     for (const voice of voiceSchedule()) {
       expect(oscillatorFreqs).toContain(voice.f0)
       expect(oscillatorFreqs).toContain(voice.f0 * 2)
@@ -209,7 +205,7 @@ describe('排程', () => {
 
   it('分音幅度按常量给：二次 0.22 / 三次 0.07 / sub 0.35', () => {
     const { ctx, log } = fakeContext()
-    scheduleBubbles(ctx, 100)
+    scheduleWhale(ctx, 100)
     const levels = log.filter((e) => typeof e[0] === 'string' && e[0].endsWith('.set'))
       .map((e) => e[1] as number)
     expect(levels).toContain(SECOND_HARMONIC)
@@ -219,13 +215,13 @@ describe('排程', () => {
 
   it('所有振荡器都是正弦（不引入方波/锯齿的电子感）', () => {
     const { ctx, oscillatorTypes } = fakeContext()
-    scheduleBubbles(ctx, 100)
+    scheduleWhale(ctx, 100)
     expect(new Set(oscillatorTypes)).toEqual(new Set(['sine']))
   })
 
   it('两级低通串联（24dB/oct），截止 LOWPASS_HZ', () => {
     const { ctx, log, filterTypes } = fakeContext()
-    scheduleBubbles(ctx, 100)
+    scheduleWhale(ctx, 100)
     expect(filterTypes).toEqual(['lowpass', 'lowpass'])
     expect(log.filter((e) => e[0] === 'filter.freq.set')).toHaveLength(2)
     expect(log).toContainEqual(['filter.freq.set', LOWPASS_HZ, 100])
@@ -233,7 +229,7 @@ describe('排程', () => {
 
   it('起音 30ms：包络线性爬到 1 的时间点正确', () => {
     const { ctx, log } = fakeContext()
-    scheduleBubbles(ctx, 100)
+    scheduleWhale(ctx, 100)
     const first = voiceSchedule()[0]
     expect(log).toContainEqual(['gain1.set', DEFAULT_VOLUME, 100])
     // 每个音一个包络，第一个包络从 gain 之后开始编号；用线性爬升的数值与时刻断言
@@ -243,7 +239,7 @@ describe('排程', () => {
 
   it('混响湿声比例是 REVERB_MIX', () => {
     const { ctx, log } = fakeContext()
-    scheduleBubbles(ctx, 100)
+    scheduleWhale(ctx, 100)
     // 湿声是唯一以 REVERB_MIX 为起始值的增益（干路是 1 - REVERB_MIX）
     const wetSets = log.filter((e) => typeof e[0] === 'string'
       && e[0].endsWith('.set') && e[1] === REVERB_MIX)
@@ -254,7 +250,7 @@ describe('排程', () => {
     const { ctx, log } = fakeContext()
     delete (ctx as { createBiquadFilter?: unknown }).createBiquadFilter
     delete (ctx as { createConvolver?: unknown }).createConvolver
-    scheduleBubbles(ctx, 100)
+    scheduleWhale(ctx, 100)
     expect(log.filter((e) => e[0] === 'osc.start').length).toBeGreaterThan(0)
     expect(log.some((e) => e[0] === 'convolver.connect')).toBe(false)
   })
@@ -266,11 +262,10 @@ describe('播放分流', () => {
     expect(playSound('system')).toBe(false)
   })
 
-  it('whale 与旧别名 bubble 都会发声', () => {
+  it('whale 会发声', () => {
     const { ctx } = fakeContext()
     const Ctor = function Ctor() { return ctx } as unknown as new () => AudioContextLike
     expect(playSound('whale', { factory: Ctor })).toBe(true)
-    expect(playSound('bubble', { factory: Ctor })).toBe(true)
   })
 
   it('没有 AudioContext 时返回 false 而不是抛错', () => {

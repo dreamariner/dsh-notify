@@ -1,6 +1,6 @@
 // @dreamariner/dsh-notify :: 通知选项单测（纯逻辑，不依赖浏览器）
 //
-// 守三档映射：system 响系统提示音；none 全静音；bubble 静音系统提示音
+// 守三档映射：system 响系统提示音；none 全静音；whale 静音系统提示音
 // （由 sound.ts 播合成水泡声，避免两声响叠在一起）。
 import { describe, expect, it } from 'vitest'
 import { notificationOptions } from '../src/client/notification-options.ts'
@@ -18,8 +18,8 @@ describe('通知选项', () => {
     expect(notificationOptions({ body: 'x', sound: 'none' }).silent).toBe(true)
   })
 
-  it('sound: bubble 时静音系统提示音（合成声另有播放，不能叠响）', () => {
-    expect(notificationOptions({ body: 'x', sound: 'bubble' }).silent).toBe(true)
+  it('sound: whale 时静音系统提示音（合成声另有播放，不能叠响）', () => {
+    expect(notificationOptions({ body: 'x', sound: 'whale' }).silent).toBe(true)
   })
 
   it('正文原样透传（不在这一层改写摘要）', () => {
