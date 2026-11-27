@@ -138,7 +138,11 @@ ConfigForm.set(key, value)  ← 宿主提供的服务
 - [~] 校验失败时字段标红并显示原因：**实现方式不同**。面板在输入层就夹住非法值
   （`summaryMaxChars` 最少 1、`minDurationMs` 最少 0、`soundVolume` 由滑杆限制在 0..1），
   正常操作下产生不了非法配置，所以没有做「红字报错」这一层。宿主的 schema 仍是最后一道闸：
-  手改 YAML 写错值时插件装载会明确报 `配置校验失败：<字段>: <原因>`（实测过 `summaryMaxChars: 0`）。
+  手改 YAML 写错值时插件装载直接 failed，诊断信息由 cordis 给出，形如
+  `invalid config: - $.summaryMaxChars expected number >= 1 but got 0 (at summaryMaxChars)`
+  （2026-11-27 实测 `summaryMaxChars: 0`，另验过 `minDurationMs: -1` / `soundVolume: 1.5` /
+  `sound: yes` 都被拦下）。注意这个前缀是 cordis 的，不是本包 `resolveConfig` 的
+  `配置校验失败：`：`apply()` 已经不再二次校验（见上文坑 2），那条路径只在单测里走。
 - [x] 只在 `sound: whale` 时「试听」可用，其余档位置灰并说明原因
 - [x] 三门禁全绿：`pnpm test`（102 通过）/ `pnpm typecheck` / `pnpm build`
 - [x] 真机：装进 desktop profile 后，配置页能开、能改、能试听
@@ -169,10 +173,15 @@ ConfigForm.set(key, value)  ← 宿主提供的服务
      `enabled` 也不做装载期短路（关掉后再打开走同一条路径）。
   4. **配置面板完全不渲染**：`plugins.bundle.config` 插槽渲染时**不给 form prop**
      （只有 `plugins.row.config` 给）；更隐蔽的是 cordis 的 `inject` 是**白名单**，
-     `slots` / `configForms` 没写进顶层 inject 时 `ctx` 上就是 undefined，而
+     `slots` / `configForms` 没写进 inject 时 `ctx` 上就是 undefined，而
      `ctx.slots?.inject?.()` 的可选链把注册**静默吞掉**（插件照常工作、日志干净）。
-     修：顶层 `inject = ['remote', 'slots', 'configForms']`（与官方 bundle 一致），
-     面板自己用 `configForms.get('dsh-notify')` 取表单。
+     修：面板用 `configForms.get('dsh-notify')` 自己取表单。
+
+     发版审查时又改了一次形态（2026-11-27 晚）：先写成顶层
+     `inject = ['remote', 'slots', 'configForms']`，但那意味着宿主缺任一项时
+     插件**整个不激活**、连通知都不发，用户还看不出原因。改为顶层只留 `remote`，
+     配置界面走 `ctx.inject(['slots', 'configForms'], ...)`：回调里两者一定有值，
+     最坏只是没有配置页。实测 `enabled=false` 时配置页照常可用（能重新打开通知）。
 
   另有两个「名字不是同一个」的坑，用常量固化：插槽 key 是**包名**
   `@dreamariner/dsh-notify`（`PluginManagerPage` 传 `pkg.name`），settings namespace

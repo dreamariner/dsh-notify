@@ -38,6 +38,11 @@
  *   掩盖（构建期解析得到，于是静默内联成功）。0.4.1 起脚手架已修正该指引。
  * zod 留在 dependencies 内联：脚手架依赖纪律 dependencies = 内联自带，插件版本自锚，
  * 不耦合宿主种子副本的版本漂移。
+ * clsx 同理留在 dependencies（2026-11-27 发版审查确认）：它只被 client 半边用到，
+ * 而 client 的 alwaysBundle 把清单外的裸 import 一律内联，运行期并不需要这份依赖，
+ * npm 会因此多装一个 40KB 的副本。仍按「dependencies = 内联自带」保留，理由与 zod
+ * 一致：版本自锚。别为了省这 40KB 挪进 devDependencies，那样会让依赖纪律与 tsdown
+ * 的解析前提打架（devDependencies 在本仓的语义是「只许 import type」）。
  */
 export const EXTERNALS = [
   'react',

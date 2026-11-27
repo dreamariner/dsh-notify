@@ -52,18 +52,23 @@ describe('client 插件装配面（issue 002 踩过的两个坑）', () => {
   // 去掉行注释与块注释再断言：注释里正好在讲「不要用 ctx.slots?.」这件事本身。
   const bare = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 
-  // 坑 1：cordis 的 inject 是白名单。`slots` / `configForms` 没写进顶层 inject 时，
-  // ctx 上就是 undefined，而可选链（ctx.slots?.）会把「插槽注册」静默吞掉：
-  // 插件照常工作、日志干净、配置页空白，排查成本极高（2026-11-27 实测）。
-  it('顶层 inject 声明了 slots 与 configForms', () => {
-    const declared = /export const inject = \[([^\]]*)\]/.exec(code)?.[1] ?? ''
-    expect(declared, 'inject 里没有 slots').toMatch(/'slots'/)
-    expect(declared, 'inject 里没有 configForms').toMatch(/'configForms'/)
+  // 坑 1：cordis 的 inject 是白名单，没声明的服务在 ctx 上就是 undefined，而可选链
+  // （ctx.slots?.）会把「插槽注册」静默吞掉：插件照常工作、日志干净、配置页空白，
+  // 排查成本极高（2026-11-27 实测）。
+  //
+  // 现在的形态：通知主链路（remote）写顶层 inject；插槽与配置表单走 ctx.inject 可选注入。
+  // 这样宿主缺 ui-settings 时只是没有配置页，通知照发，不会整个插件不激活。
+  it('只有 remote 是顶层硬依赖（配置 UI 不该绑架通知主功能）', () => {
+    const declared = /export const inject = \[([^\]]*)\]/.exec(bare)?.[1] ?? ''
+    expect(declared, 'inject 里没有 remote').toMatch(/'remote'/)
+    expect(declared, 'slots / configForms 不该写进顶层 inject：缺任一项会让插件整个不激活')
+      .not.toMatch(/'slots'|'configForms'/)
   })
 
-  it('配置面板注册走真实的 slots/configForms，不用可选链兜底', () => {
-    expect(bare, '插槽注册不该再走 ctx.slots?. 可选链（会把失败吞掉）').not.toMatch(/ctx\.slots\?\./)
-    expect(bare, '应当直接 ctx.slots.register').toMatch(/ctx\.slots\.register\(/)
+  it('插槽与配置表单走 ctx.inject 可选注入，且回调内不用可选链', () => {
+    expect(bare, '没用 ctx.inject 做可选注入').toMatch(/ctx\.inject\??\.\(\['slots', 'configForms'\]/)
+    // 可选注入的回调里两个服务一定有值，任何 ctx.slots? / ctx.configForms? 都属于误解
+    expect(bare, '回调内不该再用可选链取 slots/configForms').not.toMatch(/ctx\.slots\?\.|ctx\.configForms\?\./)
   })
 
   // 坑 2：插槽 key 与 settings namespace 是两个不同的名字，写混了面板拿不到配置。

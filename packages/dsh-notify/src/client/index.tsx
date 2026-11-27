@@ -33,16 +33,20 @@ import { ConfigPanel, type ConfigFormLike } from './config-panel.tsx'
 /**
  * 必需服务白名单（cordis 服务，不是 npm 依赖）。
  *
- * ⚠ `slots` 与 `configForms` 必须在这里声明，不能靠 `ctx.slots?.` / `ctx.inject()` 兜底：
- *   cordis 的 inject 是白名单，没声明的服务在 ctx 上就是 undefined，可选链会把
- *   「插槽注册」这件事**静默吞掉**——插件照常工作、日志干净、配置页就是空白。
- *   官方 bundle 插件同样把这两项写死在顶层（见 experimental/client-ui-cot-translation
- *   的 mount.ts：`['remote', 'slots', 'locale', 'configForms']`）。
+ * 只有 `remote`（通知流）是硬依赖：没有它就没有通知，插件不激活是对的。
  *
- * 代价：宿主没有这几项服务时本插件不激活。对通知插件可以接受（没有配置面就没有
- * 可配的东西，通知本身也离不开客户端），换来的是配置 UI 一定挂得上。
+ * `slots` 与 `configForms` **不写在这里**，走下面的 `ctx.inject(['slots', 'configForms'], ...)`
+ * 做可选注入。两个理由：
+ *   ① 失败模式：写进顶层 inject 时，宿主缺任一项 → fiber INACTIVE → **连通知都不发**，
+ *      而且用户看不出原因（插件就是没起来）。本插件的主功能是通知，不该被配置界面绑架；
+ *      走 ctx.inject 时最坏只是配置面板不出现，通知照常。
+ *   ② 不会静默失败：ctx.inject 的回调只在两个服务**都就绪**时执行，进去以后
+ *      `ctx.slots` / `ctx.configForms` 一定有值，不需要可选链（可选链才是真正会吞错的写法）。
+ *
+ * 曾经的坑（2026-11-27）：用 `ctx.slots?.inject?.()` 且没声明 inject，可选链把插槽注册
+ * 静静吞掉——插件照常工作、日志干净、配置页空白，排查成本极高。
  */
-export const inject = ['remote', 'slots', 'configForms']
+export const inject = ['remote']
 
 /**
  * 本包在宿主 settings 里的 namespace。
@@ -78,22 +82,25 @@ interface NotifyNamespace {
   notifications: (signal?: AbortSignal) => AsyncIterable<NotifyPayload> & { dispose: () => void }
 }
 
+/** 插槽注册服务的结构面（第三方插件不能值导入官方 client 包）。 */
+interface SlotsLike {
+  inject: (name: string, callback: () => unknown) => unknown
+  register: (options: unknown, component: unknown) => unknown
+}
+
 /** 客户端 ctx 的最小形状。 */
 interface ClientContext {
   remote?: {
     $mount: (info: unknown) => Promise<() => void>
   }
   effect?: (fn: () => (() => void) | void, label: string) => void
+  /**
+   * 可选注入：`keys` 里的服务全部就绪后回调，作用域 ctx 上它们一定有值。
+   * 插槽与配置表单走这条（见文件头 `inject` 常量的注释）。
+   */
   inject?: (keys: string[], callback: (scoped: unknown) => void) => void
   /** 可选服务查找（uiWorkspace 是可选服务，取不到就只唤起窗口）。 */
   get?: (name: string) => unknown
-  /** 插槽注册（顶层 inject 已声明 `slots`，到这里一定有）。 */
-  slots: {
-    inject: (name: string, callback: () => unknown) => unknown
-    register: (options: unknown, component: unknown) => unknown
-  }
-  /** 配置表单服务（顶层 inject 已声明 `configForms`）。 */
-  configForms?: ConfigFormsLike
 }
 
 /** Electron 渲染进程（应用自己的窗口）。 */
@@ -168,6 +175,9 @@ export function apply(rawCtx: unknown): void {
 
   // 插件详情页的配置面板（issue 002）。
   //
+  // 为什么用 ctx.inject 而不是顶层 inject：见文件头 `inject` 常量的注释（主功能不该被
+  // 配置界面绑架）。回调在 slots + configForms 都就绪时执行，进去以后两者一定有值。
+  //
   // ⚠ 三件必须自己做的事（官方 bundle 组件同样如此，见
   //   experimental/client-ui-cot-translation 的 mount.ts）：
   //   ① `plugins.bundle.config` 插槽渲染时**不给 form prop**（只有 plugins.row.config 给），
@@ -176,17 +186,15 @@ export function apply(rawCtx: unknown): void {
   //      而 settings namespace 是**条目 id** `dsh-notify`，两者不同名；
   //   ③ 表单实例由本插件创建、本插件释放（ConfigForms 按 namespace 缓存实例，
   //      别处可能还在用，不能交给组件在卸载时 dispose）。
-  const forms = ctx.configForms as ConfigFormsLike | undefined
-  if (forms === undefined) {
-    console.warn('[dsh-notify] 没有 configForms 服务，配置面板不挂载（通知不受影响）')
-  } else {
-    const form = forms.get<Record<string, unknown>>(SETTINGS_NAMESPACE)
+  ctx.inject?.(['slots', 'configForms'], (scoped: unknown) => {
+    const { slots, configForms } = scoped as { slots: SlotsLike; configForms: ConfigFormsLike }
+    const form = configForms.get<Record<string, unknown>>(SETTINGS_NAMESPACE)
     ctx.effect?.(() => () => { form.dispose() }, 'dsh-notify: config form')
-    ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+    slots.inject('plugins.bundle.config', () => slots.register({
       name: 'plugins.bundle.config',
       key: PACKAGE_NAME,
     }, () => <ConfigPanel form={form} />))
-  }
+  })
 
   ctx.inject?.(['remote.notify'], (scoped: unknown) => {
     void mounted
