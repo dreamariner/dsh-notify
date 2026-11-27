@@ -28,5 +28,10 @@ export interface NotifyPayload {
    * Web Audio 合成一串水泡声；缺省按 `system` 处理（与默认配置一致）。
    */
   sound?: SoundKind
+  /**
+   * 提示音音量（0..1），只对 `sound: bubble` 生效。
+   * 缺省按 0.8 处理（与默认配置一致）。
+   */
+  soundVolume?: number
 }
 

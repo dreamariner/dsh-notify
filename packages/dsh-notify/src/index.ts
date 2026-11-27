@@ -113,6 +113,8 @@ export function apply(ctx: Context, rawConfig?: Partial<NotifyConfig> | null): v
         sessionId: decision.sessionId ?? id,
         // 客户端据此决定是否带系统提示音（不传 = 响，与默认开一致）
         sound: config.sound,
+        // 合成音效的音量（只对 bubble 生效）
+        soundVolume: config.soundVolume,
       }
       if (publishNotification(payload)) {
         log(`已通知：kind=${kind} 用时=${durationMs}ms 会话=${id} 正文="${payload.body}"`)

@@ -165,4 +165,18 @@ describe('配置范围校验', () => {
     expect(() => resolveConfig(Config, { sound: 'yes' }, 'test')).toThrow()
     expect(() => resolveConfig(Config, { sound: 'bell' }, 'test')).toThrow()
   })
+
+  it('soundVolume 缺省 0.8', () => {
+    expect(resolveConfig(Config, {}, 'test').soundVolume).toBe(0.8)
+  })
+
+  it('soundVolume 超出 0..1 时校验失败', () => {
+    expect(() => resolveConfig(Config, { soundVolume: -0.1 }, 'test')).toThrow()
+    expect(() => resolveConfig(Config, { soundVolume: 1.1 }, 'test')).toThrow()
+  })
+
+  it('soundVolume 边界值合法', () => {
+    expect(resolveConfig(Config, { soundVolume: 0 }, 'test').soundVolume).toBe(0)
+    expect(resolveConfig(Config, { soundVolume: 1 }, 'test').soundVolume).toBe(1)
+  })
 })

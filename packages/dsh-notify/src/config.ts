@@ -39,6 +39,12 @@ export interface NotifyConfig {
    * 音频没法作为包内资源分发。
    */
   sound: SoundKind
+  /**
+   * 提示音音量（0..1），只对 `sound: bubble` 生效。
+   * 是插件这一层的唯一音量旋钮，最终音量 = 本值 × 系统音量。
+   * 默认 0.8：低于 0.4 在系统音量偏小时容易听不清。
+   */
+  soundVolume: number
 }
 
 export const Config: z<NotifyConfig> = z.object({
@@ -50,6 +56,7 @@ export const Config: z<NotifyConfig> = z.object({
   showSummary: z.boolean().default(true),
   summaryMaxChars: z.number().min(1).default(120),
   sound: z.union(SOUND_KINDS).default('system'),
+  soundVolume: z.number().min(0).max(1).default(0.8),
 })
 
 /** 已知键（schemastery 的 Schema 类型不暴露 properties，故显式列出）。 */
@@ -62,6 +69,7 @@ export const KNOWN_KEYS = [
   'showSummary',
   'summaryMaxChars',
   'sound',
+  'soundVolume',
 ] as const
 
 /** schemastery 标准校验的同步封装：默认值填充 + 带路径报错；不支持异步校验。 */
