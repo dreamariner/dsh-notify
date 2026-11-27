@@ -31,7 +31,28 @@ Harness」里把通知打开**（允许通知，样式选「提醒」）。
 
 通知标题默认 `DSH`，会话有标题时拼成 `DSH · 会话名`；正文取最后一条助手消息的
 摘要（默认最多 120 字），没有文本时按结束原因给一句兜底文案（如「回合已完成」）。
-默认带系统提示音，可用 `sound: false` 关掉。
+
+### 提示音
+
+三档，配 `sound`：
+
+| 值 | 效果 |
+|---|---|
+| `none` | 完全静音 |
+| `system`（默认） | 系统通知自带的提示音，音色由系统通知设置决定 |
+| `bubble` | 关掉系统提示音，改由插件合成一串「小鱼吐泡泡」的水泡声 |
+
+`bubble` 是**实时合成**的，不带音频文件：4 声气泡依次上浮，每声是短促的上行扫频
+（420→900Hz 起，逐声抬高到 780→1500Hz），间隔逐声收窄，整体约 0.37 秒。想听效果
+就直接把配置设成 `bubble` 跑一轮。
+
+为什么不用音频文件：DSH 的包内资源路由（`plugins/<包名>/assets/`）只服务图片
+（svg / png / webp / jpg / jpeg），音频没有下发通道。Web Audio 合成零资源、
+零体积，跨平台一致。
+
+⚠ Web Audio 受浏览器的自动播放策略约束：页面还没发生过任何用户交互时，
+`AudioContext` 可能处于 suspended 状态，此时那一轮可能听不到声音（插件会尝试
+`resume()`，但策略由浏览器决定）。桌面端正常使用中通常已经点过界面，不受影响。
 
 ## 安装
 
@@ -65,7 +86,7 @@ pnpm profile:add --remove # 反向卸载（含名单清理）
     title: DSH
     showSummary: true
     summaryMaxChars: 120
-    sound: true
+    sound: bubble
 ```
 
 | 配置项 | 类型 | 默认 | 说明 |
@@ -77,7 +98,7 @@ pnpm profile:add --remove # 反向卸载（含名单清理）
 | `title` | string | `DSH` | 通知标题 |
 | `showSummary` | boolean | `true` | 正文是否带助手消息摘要 |
 | `summaryMaxChars` | number | `120` | 摘要最大字数（下限 1） |
-| `sound` | boolean | `true` | 是否带系统提示音 |
+| `sound` | `none` / `system` / `bubble` | `system` | 提示音。见下节 |
 
 ### 只有一条路：客户端弹
 
@@ -99,10 +120,9 @@ pnpm profile:add --remove # 反向卸载（含名单清理）
   DSH 退出（⌘Q 或 Windows 托盘退出）之后才没有通知。
 - **浏览器端**：普通浏览器里通知权限默认是不给的（插件不主动弹权限框，避免打断正事），
   这种情况下没有通知。想在 web 模式用通知，先在浏览器里给该站点授权通知。
-- **提示音只能开关，不能换音色**：`sound: false` 会让通知静音（映射到 Web Notification
-  的 `silent`）。插件**不能指定自定义音频文件**，响不响、什么音色都由系统通知设置决定
-  （macOS：系统设置 → 通知 → DeepSeek Harness）。想让 DSH 有自己的提示音，得在
-  「系统设置 → 通知 → DeepSeek Harness」里挑系统提供的声音。
+- **提示音三档**：`sound: none` 静音、`system` 用系统提示音、`bubble` 用插件合成的
+  水泡声（走 Web Audio，不是音频文件；包内资源路由只服务图片）。`bubble` 在页面
+  尚无任何用户交互时可能被自动播放策略挡住，桌面端正常使用中不受影响。
 - **web 模式（浏览器跑 DSH）**：能用，但与桌面端有三处差别：
   - 横幅归属是**浏览器**（Chrome / Safari），不是 DSH；点它唤起的是浏览器窗口，
     唤起 DSH Desktop 这件事在 web 模式下不存在（本来就没有 Desktop）。
@@ -187,6 +207,7 @@ packages/dsh-notify/
   src/client/index.tsx 客户端半边：接通知流 → 弹系统通知 → 点横幅切回会话
   src/client/session-jump.ts  点横幅切会话的纯逻辑（可单测）
   src/client/notification-options.ts  通知选项映射纯逻辑（sound → silent，可单测）
+  src/client/sound.ts  水泡音效：Web Audio 合成（音符表纯函数 + 可注入播放器）
   tsdown.host.config.ts / tsdown.client.config.ts  两段构建（host 段先生成 wire 契约，
                         client 段再内联它，顺序不能反，见 AGENTS.md 红线）
 packages/protocol/     wire 协议声明源（git 子模块）

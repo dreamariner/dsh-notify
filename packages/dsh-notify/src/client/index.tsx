@@ -24,8 +24,10 @@
 // not activate。
 
 import { TYPERT_REMOTE } from '@dreamariner/dsh-notify/remote'
+import type { SoundKind } from '../contract.ts'
 import { notificationOptions } from './notification-options.ts'
 import { jumpToSession, type UiWorkspaceLike } from './session-jump.ts'
+import { playSound } from './sound.ts'
 
 export const inject = ['remote']
 
@@ -36,8 +38,8 @@ interface NotifyPayload {
   kind: string
   /** 触发通知的会话 id，点击横幅时据此切回该会话。 */
   sessionId?: string
-  /** 是否带系统提示音；缺省视为 true。 */
-  sound?: boolean
+  /** 提示音种类；缺省按 `system` 处理。 */
+  sound?: SoundKind
 }
 
 /** 客户端侧用到的 Remote 命名空间形状。 */
@@ -62,7 +64,7 @@ function inElectron(): boolean {
 }
 
 /**
- * 弹一条系统通知。
+ * 弹一条系统通知，并按配置放提示音。
  * @param payload - 通知载荷。
  * @param onClick - 点横幅后的动作（切回触发通知的会话）。
  * @returns 是否真的弹出去了（弹不出去只记 warn：只有一条路，本次没有提醒）。
@@ -73,9 +75,10 @@ function postNotification(payload: NotifyPayload, onClick: (sessionId: string) =
     if (Notification.permission === 'denied') return false
     // 普通浏览器里权限还是 default 时不弹：会弹权限询问框，打断正在做的事。
     if (Notification.permission === 'default' && !inElectron()) return false
-    // 音效只映射到 silent 取反：Web Notification API 不支持指定音频文件，
-    // 音色由系统通知设置（macOS 系统设置 → 通知 → DeepSeek Harness）决定。
     const notification = new Notification(payload.title, notificationOptions(payload))
+    // bubble 档下系统提示音已静音（silent: true），这里补上合成的水泡声。
+    // 合成失败（环境不支持 / 自动播放策略）不影响横幅，所以不看返回值。
+    playSound(payload.sound ?? 'system')
     notification.onclick = () => {
       // 点横幅：先把窗口拉到前台（macOS 激活应用后由桌面端 focusPrimaryWindow 兜底），
       // 再切回这条通知对应的会话。

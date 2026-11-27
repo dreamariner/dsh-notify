@@ -3,6 +3,11 @@
 // （peerDependencies 声明 + dev 精确钉版本），不要改成普通 dependency。
 
 import z from '@deepseek-ai/schemastery'
+import type { SoundKind } from './contract.ts'
+
+export type { SoundKind }
+
+export const SOUND_KINDS: readonly SoundKind[] = ['none', 'system', 'bubble']
 
 export interface NotifyConfig {
   /** 总开关。关掉后插件仍装载，但一条通知也不发。 */
@@ -25,11 +30,15 @@ export interface NotifyConfig {
   /** 摘要最大字数，超出截断。下限 1：0 会产出只剩省略号的正文。 */
   summaryMaxChars: number
   /**
-   * 是否带系统提示音。
-   * 只是把 Web Notification 的 `silent` 取反传给客户端，音色由系统通知设置决定
-   * （插件不能指定自定义音频文件）。
+   * 提示音。
+   * · `none`：静音（系统通知也不响）
+   * · `system`：只让系统通知自带提示音响（默认，最省事）
+   * · `bubble`：静音系统通知，改由客户端用 Web Audio 合成一串「小鱼吐泡泡」的水泡声
+   *
+   * `bubble` 走实时合成而不是音频文件：DSH 的 package-asset 路由只服务图片，
+   * 音频没法作为包内资源分发。
    */
-  sound: boolean
+  sound: SoundKind
 }
 
 export const Config: z<NotifyConfig> = z.object({
@@ -40,7 +49,7 @@ export const Config: z<NotifyConfig> = z.object({
   title: z.string().default('DSH'),
   showSummary: z.boolean().default(true),
   summaryMaxChars: z.number().min(1).default(120),
-  sound: z.boolean().default(true),
+  sound: z.union(SOUND_KINDS).default('system'),
 })
 
 /** 已知键（schemastery 的 Schema 类型不暴露 properties，故显式列出）。 */

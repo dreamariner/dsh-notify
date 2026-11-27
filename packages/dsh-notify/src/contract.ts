@@ -6,6 +6,9 @@
 // 公开非根类型子路径导出（"." 与 ./typert、./remote 均不计入），生成的
 // lib/typert.remote-client.* 从这里 import 类型。
 
+/** 提示音种类。与 config.ts 的 SoundKind 同一口径（字符串字面量联合可跨模块独立声明）。 */
+export type SoundKind = 'none' | 'system' | 'bubble'
+
 /** 一条通知的载荷（宿主判定后推给客户端，客户端弹系统通知）。 */
 export interface NotifyPayload {
   /** 通知标题。 */
@@ -20,10 +23,10 @@ export interface NotifyPayload {
    */
   sessionId?: string
   /**
-   * 是否带系统提示音。缺省视为 true（响）。
-   * 只映射到 Web Notification 的 `silent` 取反，音色由系统通知设置决定：
-   * 插件不能指定自定义音频文件。
+   * 提示音种类：`none` / `system` / `bubble`。
+   * `system` 由系统通知自带提示音发声；`bubble` 让通知本身静音，改由客户端用
+   * Web Audio 合成一串水泡声；缺省按 `system` 处理（与默认配置一致）。
    */
-  sound?: boolean
+  sound?: SoundKind
 }
 

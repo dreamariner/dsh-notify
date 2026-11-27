@@ -151,15 +151,18 @@ describe('配置范围校验', () => {
     expect(config.minDurationMs).toBe(0)
   })
 
-  it('sound 缺省为 true（默认带系统提示音）', () => {
-    expect(resolveConfig(Config, {}, 'test').sound).toBe(true)
+  it('sound 缺省为 system（默认用系统提示音）', () => {
+    expect(resolveConfig(Config, {}, 'test').sound).toBe('system')
   })
 
-  it('sound 可显式关成 false', () => {
-    expect(resolveConfig(Config, { sound: false }, 'test').sound).toBe(false)
+  it('sound 接受 none / system / bubble 三档', () => {
+    expect(resolveConfig(Config, { sound: 'none' }, 'test').sound).toBe('none')
+    expect(resolveConfig(Config, { sound: 'system' }, 'test').sound).toBe('system')
+    expect(resolveConfig(Config, { sound: 'bubble' }, 'test').sound).toBe('bubble')
   })
 
-  it('sound 不是布尔值时校验失败', () => {
+  it('sound 取值不在三档内时校验失败', () => {
     expect(() => resolveConfig(Config, { sound: 'yes' }, 'test')).toThrow()
+    expect(() => resolveConfig(Config, { sound: 'bell' }, 'test')).toThrow()
   })
 })

@@ -307,3 +307,14 @@ A/B 验证过：用改动前的客户端产物（commit `89b2615`）重载，同
   API 只有 `silent` 一个开关，**不支持指定自定义音频文件**，音色由系统通知设置决定。
   首发版本号从 0.2.0 改为 0.1.0（npm 上从未发布过，不跳过版本号）。三门禁全绿
   （test 64 项 + 1 skip / typecheck / build）。
+- 2026-11-27  按需求把 `sound` 从布尔改成三档枚举 `none` / `system` / `bubble`，
+  默认 `system`。`bubble` 实现为 Web Audio 实时合成：不带音频文件（查证 DSH 的
+  package-asset 路由 `PACKAGE_ASSET_MEDIA_TYPES` 只收 svg/png/webp/jpg/jpeg，
+  音频没有下发通道），用 4 声短促上行扫频 + 指数衰减包络做出「小鱼吐泡泡」的
+  水泡声，总时长约 0.37 秒，基频逐声上抬、间隔逐声收窄。`bubble` 档下通知本身
+  `silent: true`，避免系统提示音与合成声叠响。合成逻辑拆成纯音符表
+  `bubbleSchedule()` + 可注入 AudioContext 的 `scheduleBubbles()` / `playSound()`
+  （`src/client/sound.ts`，13 条单测），映射逻辑改在 `notification-options.ts`
+  （5 条单测）。已知边界：Web Audio 受自动播放策略约束，页面尚无用户交互时
+  `AudioContext` 可能 suspended，插件会尝试 `resume()` 但不保证能响。
+  三门禁全绿（test 78 项 + 1 skip / typecheck / build）。
