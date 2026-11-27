@@ -24,6 +24,12 @@ export interface NotifyConfig {
   showSummary: boolean
   /** 摘要最大字数，超出截断。下限 1：0 会产出只剩省略号的正文。 */
   summaryMaxChars: number
+  /**
+   * 是否带系统提示音。
+   * 只是把 Web Notification 的 `silent` 取反传给客户端，音色由系统通知设置决定
+   * （插件不能指定自定义音频文件）。
+   */
+  sound: boolean
 }
 
 export const Config: z<NotifyConfig> = z.object({
@@ -34,6 +40,7 @@ export const Config: z<NotifyConfig> = z.object({
   title: z.string().default('DSH'),
   showSummary: z.boolean().default(true),
   summaryMaxChars: z.number().min(1).default(120),
+  sound: z.boolean().default(true),
 })
 
 /** 已知键（schemastery 的 Schema 类型不暴露 properties，故显式列出）。 */
@@ -45,6 +52,7 @@ export const KNOWN_KEYS = [
   'title',
   'showSummary',
   'summaryMaxChars',
+  'sound',
 ] as const
 
 /** schemastery 标准校验的同步封装：默认值填充 + 带路径报错；不支持异步校验。 */

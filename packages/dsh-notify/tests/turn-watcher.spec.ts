@@ -150,4 +150,16 @@ describe('配置范围校验', () => {
     expect(config.summaryMaxChars).toBe(1)
     expect(config.minDurationMs).toBe(0)
   })
+
+  it('sound 缺省为 true（默认带系统提示音）', () => {
+    expect(resolveConfig(Config, {}, 'test').sound).toBe(true)
+  })
+
+  it('sound 可显式关成 false', () => {
+    expect(resolveConfig(Config, { sound: false }, 'test').sound).toBe(false)
+  })
+
+  it('sound 不是布尔值时校验失败', () => {
+    expect(() => resolveConfig(Config, { sound: 'yes' }, 'test')).toThrow()
+  })
 })

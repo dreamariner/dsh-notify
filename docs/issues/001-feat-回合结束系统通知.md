@@ -301,3 +301,9 @@ A/B 验证过：用改动前的客户端产物（commit `89b2615`）重载，同
   的 text 块形状、`session/title` 的 `title` 字段、`session.header.origin ===
   'subagent'` 均与插件假设一致；宿主 typert-loader 对 `./typert` 的注册不依赖
   apply 是否走到 `ctx.plugin`。
+- 2026-11-27  加 `sound` 配置（默认 `true`）：host 侧进 `NotifyPayload.sound`，client 侧
+  映射到 `new Notification(title, { silent: sound === false })`。映射逻辑抽成
+  `src/client/notification-options.ts`（4 条单测）。边界写进 README：Web Notification
+  API 只有 `silent` 一个开关，**不支持指定自定义音频文件**，音色由系统通知设置决定。
+  首发版本号从 0.2.0 改为 0.1.0（npm 上从未发布过，不跳过版本号）。三门禁全绿
+  （test 64 项 + 1 skip / typecheck / build）。

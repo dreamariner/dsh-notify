@@ -19,4 +19,11 @@ export interface NotifyPayload {
    * 客户端点横幅时用它切回该会话（DSH 客户端的 uiWorkspace.openSession）。
    */
   sessionId?: string
+  /**
+   * 是否带系统提示音。缺省视为 true（响）。
+   * 只映射到 Web Notification 的 `silent` 取反，音色由系统通知设置决定：
+   * 插件不能指定自定义音频文件。
+   */
+  sound?: boolean
 }
+

@@ -111,6 +111,8 @@ export function apply(ctx: Context, rawConfig?: Partial<NotifyConfig> | null): v
         kind,
         // 客户端点横幅时据此切回该会话
         sessionId: decision.sessionId ?? id,
+        // 客户端据此决定是否带系统提示音（不传 = 响，与默认开一致）
+        sound: config.sound,
       }
       if (publishNotification(payload)) {
         log(`已通知：kind=${kind} 用时=${durationMs}ms 会话=${id} 正文="${payload.body}"`)

@@ -24,6 +24,7 @@
 // not activate。
 
 import { TYPERT_REMOTE } from '@dreamariner/dsh-notify/remote'
+import { notificationOptions } from './notification-options.ts'
 import { jumpToSession, type UiWorkspaceLike } from './session-jump.ts'
 
 export const inject = ['remote']
@@ -35,6 +36,8 @@ interface NotifyPayload {
   kind: string
   /** 触发通知的会话 id，点击横幅时据此切回该会话。 */
   sessionId?: string
+  /** 是否带系统提示音；缺省视为 true。 */
+  sound?: boolean
 }
 
 /** 客户端侧用到的 Remote 命名空间形状。 */
@@ -70,7 +73,9 @@ function postNotification(payload: NotifyPayload, onClick: (sessionId: string) =
     if (Notification.permission === 'denied') return false
     // 普通浏览器里权限还是 default 时不弹：会弹权限询问框，打断正在做的事。
     if (Notification.permission === 'default' && !inElectron()) return false
-    const notification = new Notification(payload.title, { body: payload.body })
+    // 音效只映射到 silent 取反：Web Notification API 不支持指定音频文件，
+    // 音色由系统通知设置（macOS 系统设置 → 通知 → DeepSeek Harness）决定。
+    const notification = new Notification(payload.title, notificationOptions(payload))
     notification.onclick = () => {
       // 点横幅：先把窗口拉到前台（macOS 激活应用后由桌面端 focusPrimaryWindow 兜底），
       // 再切回这条通知对应的会话。

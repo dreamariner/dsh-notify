@@ -31,6 +31,7 @@ Harness」里把通知打开**（允许通知，样式选「提醒」）。
 
 通知标题默认 `DSH`，会话有标题时拼成 `DSH · 会话名`；正文取最后一条助手消息的
 摘要（默认最多 120 字），没有文本时按结束原因给一句兜底文案（如「回合已完成」）。
+默认带系统提示音，可用 `sound: false` 关掉。
 
 ## 安装
 
@@ -64,6 +65,7 @@ pnpm profile:add --remove # 反向卸载（含名单清理）
     title: DSH
     showSummary: true
     summaryMaxChars: 120
+    sound: true
 ```
 
 | 配置项 | 类型 | 默认 | 说明 |
@@ -75,6 +77,7 @@ pnpm profile:add --remove # 反向卸载（含名单清理）
 | `title` | string | `DSH` | 通知标题 |
 | `showSummary` | boolean | `true` | 正文是否带助手消息摘要 |
 | `summaryMaxChars` | number | `120` | 摘要最大字数（下限 1） |
+| `sound` | boolean | `true` | 是否带系统提示音 |
 
 ### 只有一条路：客户端弹
 
@@ -96,6 +99,10 @@ pnpm profile:add --remove # 反向卸载（含名单清理）
   DSH 退出（⌘Q 或 Windows 托盘退出）之后才没有通知。
 - **浏览器端**：普通浏览器里通知权限默认是不给的（插件不主动弹权限框，避免打断正事），
   这种情况下没有通知。想在 web 模式用通知，先在浏览器里给该站点授权通知。
+- **提示音只能开关，不能换音色**：`sound: false` 会让通知静音（映射到 Web Notification
+  的 `silent`）。插件**不能指定自定义音频文件**，响不响、什么音色都由系统通知设置决定
+  （macOS：系统设置 → 通知 → DeepSeek Harness）。想让 DSH 有自己的提示音，得在
+  「系统设置 → 通知 → DeepSeek Harness」里挑系统提供的声音。
 - **web 模式（浏览器跑 DSH）**：能用，但与桌面端有三处差别：
   - 横幅归属是**浏览器**（Chrome / Safari），不是 DSH；点它唤起的是浏览器窗口，
     唤起 DSH Desktop 这件事在 web 模式下不存在（本来就没有 Desktop）。
@@ -179,6 +186,7 @@ packages/dsh-notify/
   src/contract.ts      wire 契约类型（公开类型子路径 ./types）
   src/client/index.tsx 客户端半边：接通知流 → 弹系统通知 → 点横幅切回会话
   src/client/session-jump.ts  点横幅切会话的纯逻辑（可单测）
+  src/client/notification-options.ts  通知选项映射纯逻辑（sound → silent，可单测）
   tsdown.host.config.ts / tsdown.client.config.ts  两段构建（host 段先生成 wire 契约，
                         client 段再内联它，顺序不能反，见 AGENTS.md 红线）
 packages/protocol/     wire 协议声明源（git 子模块）
