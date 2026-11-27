@@ -195,173 +195,202 @@ export function ConfigPanel({ view = 'page', form }: ConfigPanelProps) {
   const numberValue = (n: number): string => (Number.isFinite(n) ? String(n) : '')
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-16)' }}>
-      <Card>
-        <CardHeader>
-          <CardTitle>通知规则</CardTitle>
-          <CardDescription>什么情况下发通知。</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-16)' }}>
-            <Field label="启用通知" description="关掉后插件仍然装载，但一条通知也不发。">
-              <Switch
-                checked={draft.enabled}
-                onChange={next => { patch({ enabled: next }) }}
-                label="启用通知"
-                disabled={disabled}
-              />
-            </Field>
+    <div>
+      {/* 配置区标题 + 分割线。
+          为什么必须有：插件详情页把「详细介绍」（README 全文）和这个配置区依次排在
+          一个 32px 间距的列里（宿主 PluginManagerPage.module.css 的 .detailSections），
+          中间没有任何分隔。结果是 README 最后一段话下面直接接上一张卡片，
+          看不出「从这里开始是能改的配置」。
 
-            {/* 多选用复选框，不用开关：开关表示「一个东西开或关」，一排开关读起来像
-                七个独立开关；复选框才是「从这几项里勾若干项」的正确语义。
-                说明放在标题行右侧，不放在组下方：Field 的 description 渲染在 children
-                之后，夹在复选框组与下一项之间会被读成下一项的说明。 */}
-            <Field label={(
-              <span>
-                通知哪些结束原因
-                <span style={{ marginLeft: 'var(--dsh-space-8)', font: 'var(--dsw-font-xs-13)', color: 'var(--dsw-alias-label-tertiary)' }}>
-                  勾选的才发通知
-                </span>
-              </span>
-            )}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--dsh-space-8) var(--dsh-space-20)' }}>
-                {NOTIFY_KINDS.map(({ value, label, hint }) => (
-                  <span key={value} style={{ display: 'inline-flex', alignItems: 'baseline', gap: 'var(--dsh-space-4)' }}>
-                    <Checkbox
-                      checked={draft.notifyKinds.includes(value)}
-                      onChange={next => { toggleKind(value, next) }}
-                      label={label}
-                      disabled={disabled}
-                      title={hint === '' ? undefined : hint}
-                    />
-                    {hint !== '' && (
-                      <span style={{ font: 'var(--dsw-font-xs-13)', color: 'var(--dsw-alias-label-tertiary)' }}>（{hint}）</span>
-                    )}
+          分割线加重到 border-l2：separator 复制件默认用 border-l3（0.5px），
+          在这个页面底色上几乎看不见，起不到分界作用。改的是调用处样式，
+          不动复制件本身（复制件归 dsh-ui-cell 所有，改了下次 add 会被覆盖）。 */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-12)' }}>
+        <Separator style={{ background: 'var(--dsw-alias-border-l2)', height: '1px' }} />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-4)' }}>
+          <h3 style={{
+            margin: 0,
+            font: 'var(--dsw-font-l-20)',
+            color: 'var(--dsw-alias-label-primary)',
+          }}>
+            配置
+          </h3>
+          <p style={{
+            margin: 0,
+            font: 'var(--dsw-font-s-14)',
+            color: 'var(--dsw-alias-label-secondary)',
+          }}>
+            下面九个参数改完点保存立即生效，不用重启。上面是插件的说明文档，仅供阅读。
+          </p>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-16)', marginTop: 'var(--dsh-space-16)' }}>
+        <Card>
+          <CardHeader>
+            <CardTitle>通知规则</CardTitle>
+            <CardDescription>什么情况下发通知。</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-16)' }}>
+              <Field label="启用通知" description="关掉后插件仍然装载，但一条通知也不发。">
+                <Switch
+                  checked={draft.enabled}
+                  onChange={next => { patch({ enabled: next }) }}
+                  label="启用通知"
+                  disabled={disabled}
+                />
+              </Field>
+
+              {/* 多选用复选框，不用开关：开关表示「一个东西开或关」，一排开关读起来像
+                  七个独立开关；复选框才是「从这几项里勾若干项」的正确语义。
+                  说明放在标题行右侧，不放在组下方：Field 的 description 渲染在 children
+                  之后，夹在复选框组与下一项之间会被读成下一项的说明。 */}
+              <Field label={(
+                <span>
+                  通知哪些结束原因
+                  <span style={{ marginLeft: 'var(--dsh-space-8)', font: 'var(--dsw-font-xs-13)', color: 'var(--dsw-alias-label-tertiary)' }}>
+                    勾选的才发通知
                   </span>
-                ))}
-              </div>
-            </Field>
+                </span>
+              )}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--dsh-space-8) var(--dsh-space-20)' }}>
+                  {NOTIFY_KINDS.map(({ value, label, hint }) => (
+                    <span key={value} style={{ display: 'inline-flex', alignItems: 'baseline', gap: 'var(--dsh-space-4)' }}>
+                      <Checkbox
+                        checked={draft.notifyKinds.includes(value)}
+                        onChange={next => { toggleKind(value, next) }}
+                        label={label}
+                        disabled={disabled}
+                        title={hint === '' ? undefined : hint}
+                      />
+                      {hint !== '' && (
+                        <span style={{ font: 'var(--dsw-font-xs-13)', color: 'var(--dsw-alias-label-tertiary)' }}>（{hint}）</span>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              </Field>
 
-            <Field label="子代理也通知" description="默认关。开了以后一轮里可能弹好几次。">
-              <Switch
-                checked={draft.includeSubagents}
-                onChange={next => { patch({ includeSubagents: next }) }}
-                label="子代理也通知"
-                disabled={disabled}
-              />
-            </Field>
+              <Field label="子代理也通知" description="默认关。开了以后一轮里可能弹好几次。">
+                <Switch
+                  checked={draft.includeSubagents}
+                  onChange={next => { patch({ includeSubagents: next }) }}
+                  label="子代理也通知"
+                  disabled={disabled}
+                />
+              </Field>
 
-            <Field label="最短耗时（毫秒）" description="低于这个耗时的回合不发通知。0 表示不限。">
-              <Input
-                value={numberValue(draft.minDurationMs)}
-                onChange={event => {
-                  const n = Number(event.target.value)
-                  patch({ minDurationMs: Number.isFinite(n) && n >= 0 ? n : 0 })
-                }}
-                disabled={disabled}
-                inputMode="numeric"
-              />
-            </Field>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>通知内容</CardTitle>
-          <CardDescription>横幅上显示什么。</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-16)' }}>
-            <Field label="标题" description="会话有标题时会拼在后面，显示为「标题 · 会话名」。">
-              <Input
-                value={draft.title}
-                onChange={event => { patch({ title: event.target.value }) }}
-                disabled={disabled}
-              />
-            </Field>
-
-            <Field label="正文显示摘要" description="关掉后只按结束原因显示一句兜底文案。">
-              <Switch
-                checked={draft.showSummary}
-                onChange={next => { patch({ showSummary: next }) }}
-                label="正文显示摘要"
-                disabled={disabled}
-              />
-            </Field>
-
-            <Field label="摘要字数上限" description="超出的部分会被省略号截断。最小 1。">
-              <Input
-                value={numberValue(draft.summaryMaxChars)}
-                onChange={event => {
-                  const n = Number(event.target.value)
-                  patch({ summaryMaxChars: Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1 })
-                }}
-                disabled={disabled || !draft.showSummary}
-                inputMode="numeric"
-              />
-            </Field>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>提示音</CardTitle>
-          <CardDescription>横幅弹出时的声音。</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-16)' }}>
-            <Field
-              label="音效"
-              description="「鲸鱼音」由插件实时合成，不占额外文件；选它时会自动静音系统提示音，避免两声响。"
-            >
-              <Select
-                value={draft.sound}
-                onChange={event => { patch({ sound: event.target.value as SoundKind }) }}
-                options={SOUND_OPTIONS.map(o => ({ value: o.value, label: o.label }))}
-                disabled={disabled}
-              />
-            </Field>
-
-            <Field
-              label={`音量　${Math.round(draft.soundVolume * 100)}%`}
-              description={draft.sound === 'whale'
-                ? '只对插件合成的鲸鱼音生效。最终音量还要乘系统音量。'
-                : '当前音效不使用这个音量（只有鲸鱼音使用）。'}
-            >
-              <Slider
-                value={draft.soundVolume}
-                min={0}
-                max={1}
-                step={0.05}
-                onValueChange={next => { patch({ soundVolume: next }) }}
-                disabled={disabled || draft.sound !== 'whale'}
-              />
-            </Field>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--dsh-space-8)' }}>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={preview}
-                disabled={draft.sound !== 'whale'}
-              >
-                试听音效
-              </Button>
-              <span style={{ font: 'var(--dsw-font-xs-13)', color: 'var(--dsw-alias-label-tertiary)' }}>
-                {draft.sound === 'whale'
-                  ? '不用保存、不用重启，直接听当前音量。'
-                  : '只有「鲸鱼音」能试听，其余档位的声音由系统负责。'}
-              </span>
+              <Field label="最短耗时（毫秒）" description="低于这个耗时的回合不发通知。0 表示不限。">
+                <Input
+                  value={numberValue(draft.minDurationMs)}
+                  onChange={event => {
+                    const n = Number(event.target.value)
+                    patch({ minDurationMs: Number.isFinite(n) && n >= 0 ? n : 0 })
+                  }}
+                  disabled={disabled}
+                  inputMode="numeric"
+                />
+              </Field>
             </div>
-          </div>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
 
-      <Separator />
+        <Card>
+          <CardHeader>
+            <CardTitle>通知内容</CardTitle>
+            <CardDescription>横幅上显示什么。</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-16)' }}>
+              <Field label="标题" description="会话有标题时会拼在后面，显示为「标题 · 会话名」。">
+                <Input
+                  value={draft.title}
+                  onChange={event => { patch({ title: event.target.value }) }}
+                  disabled={disabled}
+                />
+              </Field>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--dsh-space-12)' }}>
+              <Field label="正文显示摘要" description="关掉后只按结束原因显示一句兜底文案。">
+                <Switch
+                  checked={draft.showSummary}
+                  onChange={next => { patch({ showSummary: next }) }}
+                  label="正文显示摘要"
+                  disabled={disabled}
+                />
+              </Field>
+
+              <Field label="摘要字数上限" description="超出的部分会被省略号截断。最小 1。">
+                <Input
+                  value={numberValue(draft.summaryMaxChars)}
+                  onChange={event => {
+                    const n = Number(event.target.value)
+                    patch({ summaryMaxChars: Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1 })
+                  }}
+                  disabled={disabled || !draft.showSummary}
+                  inputMode="numeric"
+                />
+              </Field>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>提示音</CardTitle>
+            <CardDescription>横幅弹出时的声音。</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-16)' }}>
+              <Field
+                label="音效"
+                description="「鲸鱼音」由插件实时合成，不占额外文件；选它时会自动静音系统提示音，避免两声响。"
+              >
+                <Select
+                  value={draft.sound}
+                  onChange={event => { patch({ sound: event.target.value as SoundKind }) }}
+                  options={SOUND_OPTIONS.map(o => ({ value: o.value, label: o.label }))}
+                  disabled={disabled}
+                />
+              </Field>
+
+              <Field
+                label={`音量　${Math.round(draft.soundVolume * 100)}%`}
+                description={draft.sound === 'whale'
+                  ? '只对插件合成的鲸鱼音生效。最终音量还要乘系统音量。'
+                  : '当前音效不使用这个音量（只有鲸鱼音使用）。'}
+              >
+                <Slider
+                  value={draft.soundVolume}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  onValueChange={next => { patch({ soundVolume: next }) }}
+                  disabled={disabled || draft.sound !== 'whale'}
+                />
+              </Field>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--dsh-space-8)' }}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={preview}
+                  disabled={draft.sound !== 'whale'}
+                >
+                  试听音效
+                </Button>
+                <span style={{ font: 'var(--dsw-font-xs-13)', color: 'var(--dsw-alias-label-tertiary)' }}>
+                  {draft.sound === 'whale'
+                    ? '不用保存、不用重启，直接听当前音量。'
+                    : '只有「鲸鱼音」能试听，其余档位的声音由系统负责。'}
+                </span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--dsh-space-12)', marginTop: 'var(--dsh-space-16)' }}>
         <Button variant="primary" onClick={() => { void save() }} disabled={disabled || !dirty}>
           {saving ? '保存中…' : '保存'}
         </Button>

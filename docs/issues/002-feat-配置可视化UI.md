@@ -194,6 +194,13 @@ ConfigForm.set(key, value)  ← 宿主提供的服务
   另做了一次「只改一个字段」的干净验证：只勾「被中止」并保存 → 前后快照比对，
   **变化字段只有 `notifyKinds`**，其余八个字段一个都没动（`toOps` 只发有差异的字段）。
 
+  **配置区边界（同日）**：插件详情页把「详细介绍」（README 全文）和配置区排在同一个
+  32px 间距的列里（宿主 `PluginManagerPage.module.css` 的 `.detailSections`），中间没有
+  任何分隔，README 最后一段下面直接接卡片，看不出「从这里开始才是能改的配置」。
+  加了一条分割线 + 20px 的「配置」标题 + 一句定位说明（「上面是插件的说明文档，仅供阅读」）。
+  分割线在调用处加重到 `border-l2` / 1px（复制件默认 `border-l3` / 0.5px 在这个底色上几乎
+  看不见）；不改复制件本身，改了下次 `dsh-ui-cell add` 会被覆盖。
+
   回归护栏（`tests/client-boundary.spec.ts` + `tests/turn-watcher.spec.ts`）：
   九个字段都标了 volatile、`apply` 里不出现 `resolveConfig`、顶层 inject 含
   `slots`/`configForms`、插槽注册不走可选链、两个名字常量各自正确。
