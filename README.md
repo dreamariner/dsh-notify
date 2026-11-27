@@ -173,6 +173,7 @@ pnpm verify:notify "你的提示词"     # 自定义
 packages/dsh-notify/
   src/index.ts         宿主半边：订阅会话事件 → 决策 → 推通知载荷
   src/turn-watcher.ts  通知决策纯逻辑（四道闸，可单测）
+  src/session-state.ts 会话事件折叠纯逻辑（回合级状态每回合重置，可单测）
   src/notify-bus.ts    宿主侧通知总线（推给客户端；没人订阅就丢弃）
   src/remote.ts        Typert wire 契约：通知流
   src/contract.ts      wire 契约类型（公开类型子路径 ./types）

@@ -6,7 +6,7 @@ status: done
 priority: P1
 labels: []
 created: 2026-11-17
-updated: 2026-11-17
+updated: 2026-11-27
 assignee: jianan
 related: []
 ---
@@ -285,3 +285,19 @@ A/B 验证过：用改动前的客户端产物（commit `89b2615`）重载，同
   协议包无 client 模块行，外置会 miss the module table 静默失效；DSH purity gate 的
   INLINE_SAFE 明示协议包 inline-safe。脚手架 README「运行期由模块表供给」的说法对
   0.2.2-rc.2 不成立）。三门禁复跑全绿（test 48 项 / typecheck / build）
+- 2026-11-27  发版前审计（宿主 / client / 发布面 / 门禁 / 发布包实测）：修掉一处会
+  发错正文的缺陷。会话状态里的 `lastText` 与 `startedAt` 原本只写不清，跨回合残留：
+  上一回合正常收尾、下一回合直接出错且没有 `assistant/message` 时，通知正文会把
+  上一回合的旧回复原样发出去（本机日志里已出现 `用时=59250361ms` 这类跨回合耗时，
+  同源）。修法：会话事件折叠抽成纯逻辑 `src/session-state.ts`，`turn/start` 清空
+  回合级字段，`turn/end` 判定完再清一次（标题属会话级，跨回合保留）。补 8 条单测
+  覆盖串台场景，三门禁复跑全绿（test 57 项 + 1 skip / typecheck / build）。
+  同一轮核过并确认无问题：发布包 17 个文件、无 `src` 无 sourcemap；`./types` 在
+  消费者安装态下 bundler / node16 / nodenext 三种解析均可用（写错类型能正确报错）；
+  client 产物 `__ModuleLoader__` 包装形态、`inject: ["remote"]`、零裸 require；
+  `uiWorkspace.openSession(SessionTarget)` 接受裸 sessionId 字符串（`SessionId` 是
+  branded string，`replaceMain` 里 `retain()` 对未知会话抛错会被 `jumpToSession`
+  接住并记 failed）；`session/event` 的 `time` 是 `Date.now()` 毫秒、`ContentBlock`
+  的 text 块形状、`session/title` 的 `title` 字段、`session.header.origin ===
+  'subagent'` 均与插件假设一致；宿主 typert-loader 对 `./typert` 的注册不依赖
+  apply 是否走到 `ctx.plugin`。

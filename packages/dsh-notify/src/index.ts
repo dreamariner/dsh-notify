@@ -25,6 +25,7 @@ import { publishNotification } from './notify-bus.ts'
 import type { NotifyPayload } from './contract.ts'
 import { NotifyRemote } from './remote.ts'
 import { setRuntime } from './runtime.ts'
+import { foldSessionEvent, reasonKind, type EventLike, type SessionState } from './session-state.ts'
 import { decideNotification, type SessionFacts } from './turn-watcher.ts'
 
 export const name = 'dsh-notify'
@@ -34,13 +35,6 @@ export { Config }
 export { NotifyRemote }
 
 /** 宿主事件与会话对象的最小形状（只取本插件用到的字段，不依赖宿主类型包）。 */
-interface EventLike {
-  type?: string
-  /** Unix epoch milliseconds. */
-  time?: number
-  data?: Record<string, unknown>
-}
-
 interface SessionLike {
   id?: string
   header?: {
@@ -58,15 +52,6 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-interface SessionState {
-  /** 本回合的开始时刻（epoch ms），用于算耗时。 */
-  startedAt?: number
-  /** 最后一条助手消息的纯文本，作为通知正文。 */
-  lastText?: string
-  /** 会话标题，拼进通知标题。 */
-  title?: string
-}
-
 /** 取会话 id。取不到就不处理（宁可不通知，也别把通知发到错误的会话上）。 */
 function sessionId(session: SessionLike | undefined): string {
   const id = session?.id
@@ -76,25 +61,6 @@ function sessionId(session: SessionLike | undefined): string {
 /** 子代理会话判定：宿主用 header.origin 标记（父会话与 fork 都不是子代理）。 */
 function isSubagent(session: SessionLike | undefined): boolean {
   return session?.header?.origin === 'subagent'
-}
-
-/** 从助手消息里取纯文本（只取 text 块，思考块与工具调用不进通知正文）。 */
-function textOfMessage(message: unknown): string | undefined {
-  const content = (message as { content?: unknown } | undefined)?.content
-  if (!Array.isArray(content)) return undefined
-  const parts: string[] = []
-  for (const block of content) {
-    if (block === null || typeof block !== 'object') continue
-    const typed = block as { type?: unknown; text?: unknown }
-    if (typed.type === 'text' && typeof typed.text === 'string') parts.push(typed.text)
-  }
-  return parts.length > 0 ? parts.join('\n') : undefined
-}
-
-/** 取 turn/end 的 reason.kind。 */
-function reasonKind(data: Record<string, unknown> | undefined): string {
-  const reason = data?.reason as { kind?: unknown } | undefined
-  return typeof reason?.kind === 'string' ? reason.kind : ''
 }
 
 export function apply(ctx: Context, rawConfig?: Partial<NotifyConfig> | null): void {
@@ -118,51 +84,39 @@ export function apply(ctx: Context, rawConfig?: Partial<NotifyConfig> | null): v
     try {
       const id = sessionId(session)
       if (id === '') return
-      const state = states.get(id) ?? {}
-
-      switch (event?.type) {
-        case 'turn/start':
-          state.startedAt = typeof event.time === 'number' ? event.time : Date.now()
-          break
-
-        case 'assistant/message':
-          state.lastText = textOfMessage(event.data?.message)
-          break
-
-        case 'session/title':
-          state.title = typeof event.data?.title === 'string' ? event.data.title : undefined
-          break
-
-        case 'turn/end': {
-          const kind = reasonKind(event.data)
-          const endedAt = typeof event.time === 'number' ? event.time : Date.now()
-          const durationMs = state.startedAt !== undefined ? Math.max(0, endedAt - state.startedAt) : 0
-          const facts: SessionFacts = { isSubagent: isSubagent(session), title: state.title, id }
-          const decision = decideNotification(config, facts, { kind, durationMs, lastText: state.lastText })
-          if (!decision.notify) {
-            log(`不通知（${decision.reason}）：kind=${kind} 用时=${durationMs}ms`)
-            break
-          }
-          const payload: NotifyPayload = {
-            title: decision.title ?? config.title,
-            body: decision.body ?? '',
-            kind,
-            // 客户端点横幅时据此切回该会话
-            sessionId: decision.sessionId ?? id,
-          }
-          if (publishNotification(payload)) {
-            log(`已通知：kind=${kind} 用时=${durationMs}ms 会话=${id} 正文="${payload.body}"`)
-          } else {
-            log(`无人接收通知（没有客户端接入通知流），已丢弃：kind=${kind} 会话=${id} 正文="${payload.body}"`)
-          }
-          break
-        }
-
-        default:
-          break
+      const previous = states.get(id) ?? {}
+      if (event?.type !== 'turn/end') {
+        states.set(id, foldSessionEvent(previous, event))
+        return
       }
 
-      states.set(id, state)
+      const kind = reasonKind(event.data)
+      const endedAt = typeof event.time === 'number' ? event.time : Date.now()
+      const durationMs = previous.startedAt !== undefined ? Math.max(0, endedAt - previous.startedAt) : 0
+      const facts: SessionFacts = { isSubagent: isSubagent(session), title: previous.title, id }
+      const decision = decideNotification(config, facts, { kind, durationMs, lastText: previous.lastText })
+
+      // 回合已结束：回合级状态随本次判定用完即清，标题（会话级）保留。
+      // 不清的话，下一回合没有 assistant/message 时会拿这一回合的旧正文发通知。
+      const next = { ...previous, startedAt: undefined, lastText: undefined }
+      states.set(id, next)
+
+      if (!decision.notify) {
+        log(`不通知（${decision.reason}）：kind=${kind} 用时=${durationMs}ms`)
+        return
+      }
+      const payload: NotifyPayload = {
+        title: decision.title ?? config.title,
+        body: decision.body ?? '',
+        kind,
+        // 客户端点横幅时据此切回该会话
+        sessionId: decision.sessionId ?? id,
+      }
+      if (publishNotification(payload)) {
+        log(`已通知：kind=${kind} 用时=${durationMs}ms 会话=${id} 正文="${payload.body}"`)
+      } else {
+        log(`无人接收通知（没有客户端接入通知流），已丢弃：kind=${kind} 会话=${id} 正文="${payload.body}"`)
+      }
     } catch (error: unknown) {
       warn('处理会话事件失败（忽略）：', error instanceof Error ? error.message : String(error))
     }
