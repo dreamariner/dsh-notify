@@ -6,14 +6,15 @@
 // 跨平台一致，且能精确控制音色。
 //
 // 音色目标：水下的鲸鱼泡泡声。四个设计决定：
-//   ① 低频：气泡基频落在 180~365Hz（不是高频的「嘀」），扫频幅度收窄，
-//      避免刺耳的尖锐感；
+//   ① 频段选在 380~700Hz（不是更低）：低频更「沉」，但等响曲线下低频的主观
+//      响度衰减极快（200Hz 只有 1.5kHz 的八分之一），压到 180Hz 会直接听不见。
+//      刺耳感来自 2~4kHz，400~700Hz 既饱满又不刺，是「听得清」和「不尖」的交点；
 //   ② 三角波而非正弦：纯正弦没有泛音，低通滤波等于没滤。三角波带奇次泛音，
 //      经低通削掉高频泛音后留下圆润的「闷」音色，这才有闷在水里的味道；
-//   ③ 低通滤波：整条音轨过一个 ~900Hz 的低通。水会吸收高频，这是「水下感」
-//      的主要来源；
+//   ③ 低通滤波放在 1800Hz：只削掉刺耳的高次泛音，保留 400~700Hz 的能量。
+//      截止频率压太低（900Hz）会把基频泛音一起削掉，音量跟着塌；
 //   ④ 鲸鱼尾音：4 声泡泡之后跟一声低沉、缓慢、先升后降的鲸鸣（约 0.36 秒），
-//      音量很低，只做记忆点，不抢泡泡的主角位。
+//      音调虽然低但增益抬高补偿等响度衰减，只做记忆点，不抢泡泡的主角位。
 //
 // 音量链：每声的 peak × masterGain(volume) × 系统音量。volume 来自
 // 配置项 soundVolume（0..1，默认 0.8），是插件这一层唯一可调的旋钮。
@@ -28,11 +29,11 @@ export type { SoundKind }
 
 export const SOUND_KINDS: readonly SoundKind[] = ['none', 'system', 'bubble']
 
-/** 默认音量（0..1）。低于 0.4 在系统音量偏小时容易听不清。 */
-export const DEFAULT_VOLUME = 0.8
+/** 默认音量（0..1）。刻意给到 1.0：这是「最终乘数」，用户想小自己调。 */
+export const DEFAULT_VOLUME = 1
 
-/** 水声低通的截止频率（Hz）。高频被吸收是水下感的主要来源。 */
-export const WATER_LOWPASS_HZ = 900
+/** 水声低通的截止频率（Hz）。只削刺耳的高次泛音，保住主体能量。 */
+export const WATER_LOWPASS_HZ = 1800
 
 /** 一个气泡的合成参数。 */
 export interface BubbleVoice {
@@ -60,7 +61,7 @@ export interface WhaleVoice {
   readonly peakHz: number
   /** 收尾频率（Hz），回到低沉。 */
   readonly toHz: number
-  /** 峰值增益（0..1）。刻意很低：只做记忆点。 */
+  /** 峰值增益（0..1）。低频等响度衰减大，抬到接近泡泡才听得见。 */
   readonly peak: number
 }
 
@@ -72,20 +73,21 @@ export interface WhaleVoice {
  */
 export function bubbleSchedule(): readonly BubbleVoice[] {
   return [
-    { at: 0, duration: 0.15, fromHz: 180, toHz: 250, peak: 0.62 },
-    { at: 0.16, duration: 0.14, fromHz: 210, toHz: 290, peak: 0.56 },
-    { at: 0.31, duration: 0.13, fromHz: 245, toHz: 330, peak: 0.5 },
-    { at: 0.45, duration: 0.12, fromHz: 280, toHz: 365, peak: 0.44 },
+    { at: 0, duration: 0.15, fromHz: 380, toHz: 520, peak: 0.9 },
+    { at: 0.16, duration: 0.14, fromHz: 430, toHz: 580, peak: 0.82 },
+    { at: 0.31, duration: 0.13, fromHz: 480, toHz: 640, peak: 0.75 },
+    { at: 0.45, duration: 0.12, fromHz: 530, toHz: 700, peak: 0.68 },
   ]
 }
 
 /**
  * 泡泡之后的那声鲸鸣。
- * 低沉（140→180→130Hz）、缓慢（0.36 秒）、音量为泡泡的三成左右。
+ * 低沉（150→195→140Hz）、缓慢（0.36 秒）。低频在等响曲线上主观响度衰减很多，
+ * 所以增益抬到和泡泡接近才听得见；它是「鲸鱼」的记忆点，不该只有泡泡的三成。
  * @returns 尾音参数。
  */
 export function whaleVoice(): WhaleVoice {
-  return { at: 0.6, duration: 0.36, fromHz: 140, peakHz: 180, toHz: 130, peak: 0.3 }
+  return { at: 0.6, duration: 0.36, fromHz: 150, peakHz: 195, toHz: 140, peak: 0.75 }
 }
 
 /**

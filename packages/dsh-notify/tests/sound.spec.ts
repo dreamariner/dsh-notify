@@ -70,10 +70,12 @@ describe('气泡音符表', () => {
     }
   })
 
-  it('基频压在水声区间（全部低于 400Hz，不是刺耳的高频嘀声）', () => {
+  it('基频落在「听得清又不刺耳」的区间（400~800Hz，不是低频听不见、也不是高频的嘀）', () => {
     for (const note of bubbleSchedule()) {
-      expect(note.fromHz).toBeLessThan(400)
-      expect(note.toHz).toBeLessThan(400)
+      // 下限：低于 400Hz 时等响度衰减太快，200Hz 只有 1.5kHz 的八分之一响度
+      expect(note.fromHz).toBeGreaterThanOrEqual(350)
+      // 上限：刺耳感来自 2~4kHz，基频与扫频终点都要明显低于它
+      expect(note.toHz).toBeLessThan(800)
     }
   })
 
@@ -102,10 +104,10 @@ describe('鲸鱼尾音', () => {
     expect(whale.duration).toBeGreaterThan(0.25)
   })
 
-  it('音量刻意很低（不超过泡泡的六成，只做记忆点不抢主角）', () => {
+  it('鲸鸣增益接近泡泡（低频等响度衰减大，按泡泡三成给会听不见）', () => {
     const whale = whaleVoice()
-    const loudestBubble = Math.max(...bubbleSchedule().map((note) => note.peak))
-    expect(whale.peak).toBeLessThanOrEqual(loudestBubble * 0.6)
+    const quietestBubble = Math.min(...bubbleSchedule().map((note) => note.peak))
+    expect(whale.peak).toBeGreaterThanOrEqual(quietestBubble * 0.9)
   })
 
   it('排在最后一个气泡之后（不叠在一起糊掉）', () => {
@@ -145,11 +147,16 @@ describe('水泡排程', () => {
     expect(log.filter((entry) => entry[0] === 'osc.start')).toHaveLength(bubbleSchedule().length + 1)
   })
 
-  it('低通滤波接在输出链上，截止频率是 WATER_LOWPASS_HZ（水下感来源）', () => {
+  it('低通滤波接在输出链上，截止频率是 WATER_LOWPASS_HZ（削刺耳泛音但保住主体）', () => {
     const { ctx, log } = fakeContext()
     scheduleBubbles(ctx, 100)
     expect(log).toContainEqual(['filter.freq.set', WATER_LOWPASS_HZ, 100])
     expect(log).toContainEqual(['filter.Q.set', 0.9, 100])
+  })
+
+  it('低通截止频率明显高于气泡基频（压太低会把基频泛音一起削掉，音量塌下去）', () => {
+    const highestBubble = Math.max(...bubbleSchedule().map((note) => note.toHz))
+    expect(WATER_LOWPASS_HZ).toBeGreaterThan(highestBubble * 2)
   })
 
   it('音量写进 masterGain（首个增益节点就是总线）', () => {

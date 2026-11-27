@@ -42,7 +42,7 @@ export interface NotifyConfig {
   /**
    * 提示音音量（0..1），只对 `sound: bubble` 生效。
    * 是插件这一层的唯一音量旋钮，最终音量 = 本值 × 系统音量。
-   * 默认 0.8：低于 0.4 在系统音量偏小时容易听不清。
+   * 默认 1（给足）：低频段在小音量下主观响度衰减很快，留余量反而听不见。
    */
   soundVolume: number
 }
@@ -56,7 +56,7 @@ export const Config: z<NotifyConfig> = z.object({
   showSummary: z.boolean().default(true),
   summaryMaxChars: z.number().min(1).default(120),
   sound: z.union(SOUND_KINDS).default('system'),
-  soundVolume: z.number().min(0).max(1).default(0.8),
+  soundVolume: z.number().min(0).max(1).default(1),
 })
 
 /** 已知键（schemastery 的 Schema 类型不暴露 properties，故显式列出）。 */

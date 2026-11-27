@@ -166,8 +166,8 @@ describe('配置范围校验', () => {
     expect(() => resolveConfig(Config, { sound: 'bell' }, 'test')).toThrow()
   })
 
-  it('soundVolume 缺省 0.8', () => {
-    expect(resolveConfig(Config, {}, 'test').soundVolume).toBe(0.8)
+  it('soundVolume 缺省 1（给足音量，低频段留余量会听不见）', () => {
+    expect(resolveConfig(Config, {}, 'test').soundVolume).toBe(1)
   })
 
   it('soundVolume 超出 0..1 时校验失败', () => {

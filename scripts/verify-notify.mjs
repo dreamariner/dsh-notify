@@ -1,7 +1,11 @@
 // @dreamariner/dsh-notify :: 真机验收脚本
 //
-// 干什么：连本机 DSH 实例，建一个会话，发一条一句话提示词，等这一回合跑完，
-// 然后读插件自己的日志文件，看通知到底有没有发出去、发的是什么正文。
+// 干什么：连本机 DSH 实例，往一个**固定的验收会话**里发一条提示词，等这一回合
+// 跑完，然后读插件自己的日志文件，看通知到底有没有发出去、发的是什么正文。
+//
+// 为什么用固定会话而不是每次新建：每次新建会在会话列表里堆一串无用会话
+// （2026-11-27 实测堆了 21 个）。脚本把会话 id 记在 $DSH_HOME/verify-notify-session，
+// 第一次建完就复用；要重建就删掉那个文件。
 //
 // 为什么自己写而不是看屏幕：通知弹窗只有人眼能确认，脚本只能确认「决策走到了
 // 发送这一步」；两者合起来才算验收通过。
@@ -9,12 +13,13 @@
 // 用法：node scripts/verify-notify.mjs [提示词]
 // 依赖：实例在跑（pnpm dsh:status），插件已装载（pnpm dsh:probe）。
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 const DSH_HOME = process.env.DSH_HOME || join(homedir(), '.dsh')
 const LOG = join(DSH_HOME, 'logs', 'dsh-notify.log')
+const SESSION_FILE = join(DSH_HOME, 'verify-notify-session')
 const PROMPT = process.argv[2] || '请只回复两个字：收到'
 const TIMEOUT_MS = 120_000
 
@@ -64,19 +69,56 @@ console.log(`[verify] 实例 ${base}`)
 const ck = await cookie(base, token)
 const before = logSoFar()
 
-const created = await call(base, ck, 'session/create', { request: { cwd: DSH_HOME } })
-const sessionId = created.sessionId
-console.log(`[verify] 会话 ${sessionId}`)
+/**
+ * 取验收会话 id：优先复用记下的那个；没有或是 `--new` 时建一个新的并记下。
+ * 复用是否有效由投递那一步验证（会话被归档/清掉时投递失败，脚本会重建一次）。
+ */
+function savedSession() {
+  if (process.argv.includes('--new')) return undefined
+  try {
+    const saved = readFileSync(SESSION_FILE, 'utf8').trim()
+    return saved === '' ? undefined : saved
+  } catch {
+    return undefined
+  }
+}
 
-await call(base, ck, 'session/prompt', {
-  request: {
-    requestId: `verify-${Date.now()}`,
-    sessionId,
-    mode: 'queue',
-    content: [{ type: 'text', text: PROMPT }],
-    clientTimeZone: 'Asia/Shanghai',
-  },
-})
+/** 新建验收会话并记下 id。 */
+async function createSession() {
+  const created = await call(base, ck, 'session/create', { request: { cwd: DSH_HOME } })
+  writeFileSync(SESSION_FILE, created.sessionId, 'utf8')
+  console.log(`[verify] 新建验收会话 ${created.sessionId}（后续复用，删 ${SESSION_FILE} 可重建）`)
+  return created.sessionId
+}
+
+/** 往指定会话投递提示词。 */
+async function deliver(sessionId) {
+  return call(base, ck, 'session/prompt', {
+    request: {
+      requestId: `verify-${Date.now()}`,
+      sessionId,
+      mode: 'queue',
+      content: [{ type: 'text', text: PROMPT }],
+      clientTimeZone: 'Asia/Shanghai',
+    },
+  })
+}
+
+let sessionId = savedSession()
+if (sessionId !== undefined) {
+  console.log(`[verify] 复用验收会话 ${sessionId}（要重建加 --new）`)
+  try {
+    await deliver(sessionId)
+  } catch (error) {
+    console.log(`[verify] 旧会话不可用（${error.message}），重建一个`)
+    sessionId = await createSession()
+    await deliver(sessionId)
+  }
+} else {
+  sessionId = await createSession()
+  await deliver(sessionId)
+}
+
 console.log('[verify] 提示词已投递，等回合结束…')
 
 const started = Date.now()
