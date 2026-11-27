@@ -15,6 +15,7 @@
 
 import { styles as foundation } from './ui/foundation-css.ts'
 import { styles as switchCss } from './ui/switch-css.ts'
+import { styles as checkboxCss } from './ui/checkbox-css.ts'
 import { styles as sliderCss } from './ui/slider-css.ts'
 import { styles as selectCss } from './ui/select-css.ts'
 import { styles as inputCss } from './ui/input-css.ts'
@@ -34,6 +35,7 @@ const STYLE_ID = 'dsh-notify-ui-styles'
 export const ALL_STYLES: readonly string[] = [
   foundation,
   switchCss,
+  checkboxCss,
   sliderCss,
   selectCss,
   inputCss,

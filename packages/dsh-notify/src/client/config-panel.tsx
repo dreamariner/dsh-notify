@@ -25,6 +25,7 @@ import type { NotifyConfig, SoundKind } from '../config.ts'
 import { playSound } from './sound.ts'
 import { injectStyles } from './ui-styles.ts'
 import { Switch } from './ui/switch.tsx'
+import { Checkbox } from './ui/checkbox.tsx'
 import { Slider } from './ui/slider.tsx'
 import { Select } from './ui/select.tsx'
 import { Input } from './ui/input.tsx'
@@ -211,27 +212,35 @@ export function ConfigPanel({ view = 'page', form }: ConfigPanelProps) {
               />
             </Field>
 
-            <div>
-              <Field label="通知哪些结束原因" description="勾选的回合结束原因才会发通知。">
-                <span />
-              </Field>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--dsh-space-12) var(--dsh-space-16)' }}>
+            {/* 多选用复选框，不用开关：开关表示「一个东西开或关」，一排开关读起来像
+                七个独立开关；复选框才是「从这几项里勾若干项」的正确语义。
+                说明放在标题行右侧，不放在组下方：Field 的 description 渲染在 children
+                之后，夹在复选框组与下一项之间会被读成下一项的说明。 */}
+            <Field label={(
+              <span>
+                通知哪些结束原因
+                <span style={{ marginLeft: 'var(--dsh-space-8)', font: 'var(--dsw-font-xs-13)', color: 'var(--dsw-alias-label-tertiary)' }}>
+                  勾选的才发通知
+                </span>
+              </span>
+            )}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--dsh-space-8) var(--dsh-space-20)' }}>
                 {NOTIFY_KINDS.map(({ value, label, hint }) => (
-                  <label key={value} style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--dsh-space-6)' }}>
-                    <Switch
+                  <span key={value} style={{ display: 'inline-flex', alignItems: 'baseline', gap: 'var(--dsh-space-4)' }}>
+                    <Checkbox
                       checked={draft.notifyKinds.includes(value)}
                       onChange={next => { toggleKind(value, next) }}
                       label={label}
                       disabled={disabled}
+                      title={hint === '' ? undefined : hint}
                     />
-                    <span style={{ font: 'var(--dsw-font-s-14)', color: 'var(--dsw-alias-label-primary)' }}>{label}</span>
                     {hint !== '' && (
                       <span style={{ font: 'var(--dsw-font-xs-13)', color: 'var(--dsw-alias-label-tertiary)' }}>（{hint}）</span>
                     )}
-                  </label>
+                  </span>
                 ))}
               </div>
-            </div>
+            </Field>
 
             <Field label="子代理也通知" description="默认关。开了以后一轮里可能弹好几次。">
               <Switch

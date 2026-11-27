@@ -130,7 +130,8 @@ ConfigForm.set(key, value)  ← 宿主提供的服务
 
 - [x] Plugin Manager 里打开本插件配置页，9 个参数全部可见可编辑
 - [x] 表单初始值来自宿主当前配置（不是硬编码默认值）
-- [x] 每个参数有 label 与一句说明，`notifyKinds` 是可视多选而非文本输入
+- [x] 每个参数有 label 与一句说明，`notifyKinds` 是**复选框**多选（不用开关：开关表示
+  「一个东西开或关」，一排开关读起来像七个独立开关，复选框才是「勾若干项」的语义）
 - [x] `soundVolume` 是滑杆且显示当前数值
 - [x] 「试听」按钮能直接听到当前选择的音效（不重启、不发通知）
 - [x] 保存后配置写入 profile，且插件行为随之改变（实测立即生效）
@@ -185,6 +186,13 @@ ConfigForm.set(key, value)  ← 宿主提供的服务
   - 「试听音效」点击后实测新建 1 个 AudioContext、8 个振荡器、13 个 gain
     （2 音 × 4 分音，与 sound.ts 设计一致）
   - 音效切到「静音」后试听按钮变灰，并显示「只有鲸鱼音能试听」
+
+  **多选控件返工（同日）**：`notifyKinds` 起初用一排 switch 渲染，读起来像七个独立开关，
+  改回 `checkbox`（dsh-ui-cell 的复制件，源出官方 `ui-primitives/Checkbox.tsx`）。顺带修了
+  一处布局歧义：`Field` 的 description 渲染在 children 之后，说明文字夹在复选框组与
+  下一项之间会被读成下一项的说明，改成并进标题行。
+  另做了一次「只改一个字段」的干净验证：只勾「被中止」并保存 → 前后快照比对，
+  **变化字段只有 `notifyKinds`**，其余八个字段一个都没动（`toOps` 只发有差异的字段）。
 
   回归护栏（`tests/client-boundary.spec.ts` + `tests/turn-watcher.spec.ts`）：
   九个字段都标了 volatile、`apply` 里不出现 `resolveConfig`、顶层 inject 含
