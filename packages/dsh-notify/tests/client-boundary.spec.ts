@@ -45,3 +45,30 @@ describe('client 半边边界', () => {
     }
   })
 })
+
+describe('client 插件装配面（issue 002 踩过的两个坑）', () => {
+  const entry = join(CLIENT_DIR, 'index.tsx')
+  const code = readFileSync(entry, 'utf8')
+  // 去掉行注释与块注释再断言：注释里正好在讲「不要用 ctx.slots?.」这件事本身。
+  const bare = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+
+  // 坑 1：cordis 的 inject 是白名单。`slots` / `configForms` 没写进顶层 inject 时，
+  // ctx 上就是 undefined，而可选链（ctx.slots?.）会把「插槽注册」静默吞掉：
+  // 插件照常工作、日志干净、配置页空白，排查成本极高（2026-11-27 实测）。
+  it('顶层 inject 声明了 slots 与 configForms', () => {
+    const declared = /export const inject = \[([^\]]*)\]/.exec(code)?.[1] ?? ''
+    expect(declared, 'inject 里没有 slots').toMatch(/'slots'/)
+    expect(declared, 'inject 里没有 configForms').toMatch(/'configForms'/)
+  })
+
+  it('配置面板注册走真实的 slots/configForms，不用可选链兜底', () => {
+    expect(bare, '插槽注册不该再走 ctx.slots?. 可选链（会把失败吞掉）').not.toMatch(/ctx\.slots\?\./)
+    expect(bare, '应当直接 ctx.slots.register').toMatch(/ctx\.slots\.register\(/)
+  })
+
+  // 坑 2：插槽 key 与 settings namespace 是两个不同的名字，写混了面板拿不到配置。
+  it('插槽 key 用包名，configForms 的 namespace 用条目 id', () => {
+    expect(code).toMatch(/PACKAGE_NAME = '@dreamariner\/dsh-notify'/)
+    expect(code).toMatch(/SETTINGS_NAMESPACE = 'dsh-notify'/)
+  })
+})

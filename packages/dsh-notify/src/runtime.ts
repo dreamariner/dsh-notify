@@ -4,12 +4,16 @@
 // 也要用到同一份日志器，两者同进程同包，用一个模块级运行时对象交接。热重载会重建
 // 模块，apply() 会重新写入，状态不会跨版本残留。
 
-import type { NotifyConfig } from './config.ts'
+import type { RawConfig } from './config.ts'
 import type { Logger } from './logger.ts'
 
 export interface NotifyRuntime {
-  /** 已解析的配置。 */
-  config: NotifyConfig
+  /**
+   * 已解析的配置（volatile 引用）。
+   * ⚠ 不要在这里存拍平后的普通值：volatile 引用的意义就是宿主热改后能读到新值，
+   *   存副本会让热更新失效。要值就调 readConfig()。
+   */
+  config: RawConfig
   /** 双写日志器。 */
   log: Logger
 }

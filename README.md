@@ -84,7 +84,12 @@ pnpm profile:add --remove # 反向卸载（含名单清理）
 
 ## 配置
 
-插件配置写在 profile 的 patch 里（`~/.dsh/profiles/desktop/cordis.patch.yml`），
+两条路，改的是同一份配置：
+
+**① 可视界面（推荐）**：Plugin Manager → DSH 通知 → 详情页。九个参数直接点选、拖动、
+输入，点保存**立即生效、不用重启**；音效可以当场试听（不用跑一轮回合）。
+
+**② 手改 profile patch**（`~/.dsh/profiles/desktop/cordis.patch.yml`），
 给本插件的 `config` 段：
 
 ```yaml

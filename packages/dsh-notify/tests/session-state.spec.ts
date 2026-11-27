@@ -6,9 +6,9 @@
 import { describe, expect, it } from 'vitest'
 import { foldSessionEvent, reasonKind, textOfMessage, type SessionState } from '../src/session-state.ts'
 import { decideNotification } from '../src/turn-watcher.ts'
-import { Config, resolveConfig } from '../src/config.ts'
+import { resolveNotifyConfig } from '../src/config.ts'
 
-const config = resolveConfig(Config, {}, 'test')
+const config = resolveNotifyConfig({})
 const assistant = (text: string): { type: string; data: Record<string, unknown> } => ({
   type: 'assistant/message',
   data: { message: { content: [{ type: 'text', text }] } },

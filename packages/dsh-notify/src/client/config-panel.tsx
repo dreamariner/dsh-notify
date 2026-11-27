@@ -1,0 +1,377 @@
+// @dreamariner/dsh-notify :: 配置面板（插件详情页的可视化 UI）
+//
+// 为什么要有它：9 个配置参数原本只能改 profile 的 cordis.patch.yml 再重启。
+// 音效尤其不合理：改完得重启、跑一轮真实对话才听得到。（issue 002）
+//
+// 组件来源：dsh-ui-cell 复制件（`./ui/`）。第三方 DSH 插件禁止 load 官方 client 包，
+// sanctioned 路径是复制源码进插件；类名已加 `dnt-` 前缀，跨组件唯一。
+//
+// 数据流：
+//   configForms.get('dsh-notify')  ← 宿主 settings 服务，本面板自己取（见 index.tsx）
+//     ↓ form.subscribe / form.getSnapshot()（accepted 值 + revision）
+//   用户编辑，进本地草稿
+//     ↓ form.mutate(ops, revision)
+//   宿主写 profile 的 cordis.patch.yml
+//     ↓ 配置字段全是 volatile 的：宿主原地刷新快照，**不重挂插件**
+//   下一次回合判定就能读到新值（不用重启）
+//
+// ⚠ 两个容易踩的点：
+//   ① 插槽 props 里**没有 form**（`plugins.bundle.config` 渲染时只给 view），
+//      所以 form 由外部注入，本组件不从 props 读。
+//   ② 插槽 key 是包名，settings namespace 是条目 id `dsh-notify`，两者不同名。
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { NotifyConfig, SoundKind } from '../config.ts'
+import { playSound } from './sound.ts'
+import { injectStyles } from './ui-styles.ts'
+import { Switch } from './ui/switch.tsx'
+import { Slider } from './ui/slider.tsx'
+import { Select } from './ui/select.tsx'
+import { Input } from './ui/input.tsx'
+import { Field } from './ui/field.tsx'
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from './ui/card.tsx'
+import { Button } from './ui/button.tsx'
+import { Separator } from './ui/separator.tsx'
+
+/** 宿主推下来的表单状态（形状见 DSH 的 `ConfigFormSnapshot`）。 */
+export interface FormSnapshotLike {
+  status: 'loading' | 'ready' | 'unavailable'
+  value: Record<string, unknown> | undefined
+  revision: number | undefined
+  writable: boolean
+}
+
+/** 一条 mutate 操作（形状见 DSH 的 `SettingsPathOpView`）。 */
+type PathOp =
+  | { op: 'set'; path: string[]; value: unknown }
+  | { op: 'unset'; path: string[] }
+
+/**
+ * 宿主配置表单的**结构面**（第三方插件不能值导入官方 client 包，只能按形状声明）。
+ * 对应 `@deepseek-ai/dsh-client-ui-settings/client` 的 `ConfigForm<T>`。
+ */
+export interface ConfigFormLike<T = Record<string, unknown>> {
+  getSnapshot(): FormSnapshotLike & { value: T | undefined }
+  subscribe(listener: () => void): () => void
+  mutate(ops: readonly PathOp[], expectedRevision?: number): Promise<boolean>
+  /**
+   * 释放订阅。
+   * ⚠ 必须由**创建者**调（index.tsx 的 ctx.effect），不能让面板组件在卸载时调：
+   *   ConfigForms 的表单是按 namespace 缓存的，别处可能还在用同一个实例。
+   */
+  dispose(): void
+}
+
+/** 插槽 owner 传下来的 props（注意：没有 form）。 */
+export interface ConfigPanelProps {
+  /** `summary` 只渲染一句话（插件卡片用），`page` 渲染完整表单。 */
+  readonly view?: 'summary' | 'page'
+  /** 宿主配置表单句柄，由 index.tsx 从 configForms 取来注入。 */
+  readonly form?: ConfigFormLike | undefined
+}
+
+/** 可以通知的回合结束原因（宿主 turn/end 的全集）。 */
+const NOTIFY_KINDS: ReadonlyArray<{ value: string; label: string; hint: string }> = [
+  { value: 'completed', label: '正常完成', hint: '默认开启' },
+  { value: 'error', label: '出错结束', hint: '默认开启' },
+  { value: 'max-tokens', label: '达到输出上限', hint: '' },
+  { value: 'blocked', label: '被阻塞', hint: '' },
+  { value: 'aborted', label: '被中止', hint: '人自己按停的，开了会吵' },
+  { value: 'interrupted', label: '被中断', hint: '' },
+  { value: 'forked', label: '被派生', hint: '' },
+]
+
+/** 音效选项。 */
+const SOUND_OPTIONS: ReadonlyArray<{ value: SoundKind; label: string }> = [
+  { value: 'none', label: '静音' },
+  { value: 'system', label: '系统提示音（默认）' },
+  { value: 'whale', label: '鲸鱼音（插件合成）' },
+]
+
+/** 把宿主给的值收成强类型配置；缺字段用默认值兜底。 */
+function normalize(raw: Record<string, unknown> | undefined): NotifyConfig {
+  const read = <K extends keyof NotifyConfig>(key: K, fallback: NotifyConfig[K]): NotifyConfig[K] =>
+    (raw?.[key] ?? fallback) as NotifyConfig[K]
+  return {
+    enabled: read('enabled', true),
+    notifyKinds: read('notifyKinds', ['completed', 'error']),
+    includeSubagents: read('includeSubagents', false),
+    minDurationMs: read('minDurationMs', 0),
+    title: read('title', 'DSH'),
+    showSummary: read('showSummary', true),
+    summaryMaxChars: read('summaryMaxChars', 120),
+    sound: read('sound', 'system'),
+    soundVolume: read('soundVolume', 1),
+  }
+}
+
+/** 把本地草稿转成宿主要的一组 mutate 操作（只发有变化的字段）。 */
+function toOps(draft: NotifyConfig, accepted: NotifyConfig): Array<{ op: 'set'; path: string[]; value: unknown }> {
+  const ops: Array<{ op: 'set'; path: string[]; value: unknown }> = []
+  for (const key of Object.keys(draft) as Array<keyof NotifyConfig>) {
+    if (JSON.stringify(draft[key]) !== JSON.stringify(accepted[key])) {
+      ops.push({ op: 'set', path: [key], value: draft[key] })
+    }
+  }
+  return ops
+}
+
+/**
+ * 渲染配置面板。
+ * @param props.view - `summary` 只渲染一句话（插件卡片用），`page` 渲染完整表单。
+ * @param props.form - 宿主配置表单句柄；缺省时说明宿主没有提供配置面。
+ * @returns 面板元素，或摘要文本。
+ */
+export function ConfigPanel({ view = 'page', form }: ConfigPanelProps) {
+  // 样式必须在任何组件渲染前注入（幂等）
+  useEffect(() => { injectStyles() }, [])
+
+  // 订阅宿主表单：首帧用 getSnapshot()，之后随 subscribe 更新。
+  // 不用 useSyncExternalStore 是因为要兼容没有 form 的情况（getServerSnapshot 用不上）。
+  const [snapshot, setSnapshot] = useState<FormSnapshotLike | undefined>(() => form?.getSnapshot())
+  useEffect(() => {
+    if (form === undefined) return
+    setSnapshot(form.getSnapshot())
+    return form.subscribe(() => { setSnapshot(form.getSnapshot()) })
+  }, [form])
+
+  const accepted = useMemo(() => normalize(snapshot?.value), [snapshot?.value])
+  const [draft, setDraft] = useState<NotifyConfig>(accepted)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState<string | undefined>(undefined)
+
+  // 宿主推来新值（首次装载、或保存成功后的回推）时，草稿跟随
+  useEffect(() => { setDraft(accepted) }, [accepted])
+
+  const dirty = useMemo(() => toOps(draft, accepted).length > 0, [draft, accepted])
+
+  const patch = useCallback((next: Partial<NotifyConfig>) => {
+    setDraft(current => ({ ...current, ...next }))
+    setMessage(undefined)
+  }, [])
+
+  const toggleKind = useCallback((kind: string, on: boolean) => {
+    setDraft(current => {
+      const set = new Set(current.notifyKinds)
+      if (on) set.add(kind)
+      else set.delete(kind)
+      // 保持 NOTIFY_KINDS 的稳定顺序，避免每次保存都因为顺序不同被判定为「有变化」
+      return { ...current, notifyKinds: NOTIFY_KINDS.map(k => k.value).filter(v => set.has(v)) }
+    })
+    setMessage(undefined)
+  }, [])
+
+  const save = useCallback(async () => {
+    if (form === undefined) return
+    const ops = toOps(draft, accepted)
+    if (ops.length === 0) return
+    setSaving(true)
+    setMessage(undefined)
+    try {
+      const ok = await form.mutate(ops, snapshot?.revision)
+      setMessage(ok ? '已保存（立即生效，不用重启）' : '宿主拒绝了这次修改（可能配置不可写）')
+    } catch (error) {
+      setMessage(`保存失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setSaving(false)
+    }
+  }, [accepted, draft, form, snapshot?.revision])
+
+  const preview = useCallback(() => {
+    const played = playSound('whale', { volume: draft.soundVolume })
+    if (!played) setMessage('试听失败：当前环境不支持 Web Audio，或被浏览器自动播放策略挡住')
+  }, [draft.soundVolume])
+
+  if (view === 'summary') {
+    return <span>回合结束时发系统通知（音效：{SOUND_OPTIONS.find(o => o.value === accepted.sound)?.label ?? accepted.sound}）</span>
+  }
+
+  if (form === undefined) return <p>没有可编辑的配置：这个宿主没有提供 configForms 服务。</p>
+  if (snapshot?.status === 'loading' || snapshot === undefined) return <p>正在读取配置…</p>
+  if (snapshot.status === 'unavailable') return <p>配置不可用：宿主没有把这个插件的配置暴露给客户端。</p>
+
+  const disabled = saving || snapshot.writable === false
+  const numberValue = (n: number): string => (Number.isFinite(n) ? String(n) : '')
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-16)' }}>
+      <Card>
+        <CardHeader>
+          <CardTitle>通知规则</CardTitle>
+          <CardDescription>什么情况下发通知。</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-16)' }}>
+            <Field label="启用通知" description="关掉后插件仍然装载，但一条通知也不发。">
+              <Switch
+                checked={draft.enabled}
+                onChange={next => { patch({ enabled: next }) }}
+                label="启用通知"
+                disabled={disabled}
+              />
+            </Field>
+
+            <div>
+              <Field label="通知哪些结束原因" description="勾选的回合结束原因才会发通知。">
+                <span />
+              </Field>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--dsh-space-12) var(--dsh-space-16)' }}>
+                {NOTIFY_KINDS.map(({ value, label, hint }) => (
+                  <label key={value} style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--dsh-space-6)' }}>
+                    <Switch
+                      checked={draft.notifyKinds.includes(value)}
+                      onChange={next => { toggleKind(value, next) }}
+                      label={label}
+                      disabled={disabled}
+                    />
+                    <span style={{ font: 'var(--dsw-font-s-14)', color: 'var(--dsw-alias-label-primary)' }}>{label}</span>
+                    {hint !== '' && (
+                      <span style={{ font: 'var(--dsw-font-xs-13)', color: 'var(--dsw-alias-label-tertiary)' }}>（{hint}）</span>
+                    )}
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <Field label="子代理也通知" description="默认关。开了以后一轮里可能弹好几次。">
+              <Switch
+                checked={draft.includeSubagents}
+                onChange={next => { patch({ includeSubagents: next }) }}
+                label="子代理也通知"
+                disabled={disabled}
+              />
+            </Field>
+
+            <Field label="最短耗时（毫秒）" description="低于这个耗时的回合不发通知。0 表示不限。">
+              <Input
+                value={numberValue(draft.minDurationMs)}
+                onChange={event => {
+                  const n = Number(event.target.value)
+                  patch({ minDurationMs: Number.isFinite(n) && n >= 0 ? n : 0 })
+                }}
+                disabled={disabled}
+                inputMode="numeric"
+              />
+            </Field>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>通知内容</CardTitle>
+          <CardDescription>横幅上显示什么。</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-16)' }}>
+            <Field label="标题" description="会话有标题时会拼在后面，显示为「标题 · 会话名」。">
+              <Input
+                value={draft.title}
+                onChange={event => { patch({ title: event.target.value }) }}
+                disabled={disabled}
+              />
+            </Field>
+
+            <Field label="正文显示摘要" description="关掉后只按结束原因显示一句兜底文案。">
+              <Switch
+                checked={draft.showSummary}
+                onChange={next => { patch({ showSummary: next }) }}
+                label="正文显示摘要"
+                disabled={disabled}
+              />
+            </Field>
+
+            <Field label="摘要字数上限" description="超出的部分会被省略号截断。最小 1。">
+              <Input
+                value={numberValue(draft.summaryMaxChars)}
+                onChange={event => {
+                  const n = Number(event.target.value)
+                  patch({ summaryMaxChars: Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1 })
+                }}
+                disabled={disabled || !draft.showSummary}
+                inputMode="numeric"
+              />
+            </Field>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>提示音</CardTitle>
+          <CardDescription>横幅弹出时的声音。</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--dsh-space-16)' }}>
+            <Field
+              label="音效"
+              description="「鲸鱼音」由插件实时合成，不占额外文件；选它时会自动静音系统提示音，避免两声响。"
+            >
+              <Select
+                value={draft.sound}
+                onChange={event => { patch({ sound: event.target.value as SoundKind }) }}
+                options={SOUND_OPTIONS.map(o => ({ value: o.value, label: o.label }))}
+                disabled={disabled}
+              />
+            </Field>
+
+            <Field
+              label={`音量　${Math.round(draft.soundVolume * 100)}%`}
+              description={draft.sound === 'whale'
+                ? '只对插件合成的鲸鱼音生效。最终音量还要乘系统音量。'
+                : '当前音效不使用这个音量（只有鲸鱼音使用）。'}
+            >
+              <Slider
+                value={draft.soundVolume}
+                min={0}
+                max={1}
+                step={0.05}
+                onValueChange={next => { patch({ soundVolume: next }) }}
+                disabled={disabled || draft.sound !== 'whale'}
+              />
+            </Field>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--dsh-space-8)' }}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={preview}
+                disabled={draft.sound !== 'whale'}
+              >
+                试听音效
+              </Button>
+              <span style={{ font: 'var(--dsw-font-xs-13)', color: 'var(--dsw-alias-label-tertiary)' }}>
+                {draft.sound === 'whale'
+                  ? '不用保存、不用重启，直接听当前音量。'
+                  : '只有「鲸鱼音」能试听，其余档位的声音由系统负责。'}
+              </span>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Separator />
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--dsh-space-12)' }}>
+        <Button variant="primary" onClick={() => { void save() }} disabled={disabled || !dirty}>
+          {saving ? '保存中…' : '保存'}
+        </Button>
+        <Button
+          variant="ghost"
+          onClick={() => { setDraft(accepted); setMessage(undefined) }}
+          disabled={disabled || !dirty}
+        >
+          放弃改动
+        </Button>
+        {message !== undefined && (
+          <span style={{ font: 'var(--dsw-font-s-14)', color: 'var(--dsw-alias-label-secondary)' }}>{message}</span>
+        )}
+        {snapshot.writable === false && (
+          <span style={{ font: 'var(--dsw-font-s-14)', color: 'var(--dsw-alias-state-warn-primary)' }}>
+            宿主当前不允许写配置
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}

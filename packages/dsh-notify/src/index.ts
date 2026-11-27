@@ -19,7 +19,7 @@
 //   在会话存储就绪后才激活，不会漏掉启动初期的回合事件。
 
 import type { Context } from '@deepseek-ai/cordis'
-import { Config, KNOWN_KEYS, resolveConfig, type NotifyConfig } from './config.ts'
+import { Config, KNOWN_KEYS, parseConfig, readConfig, type RawConfig } from './config.ts'
 import { createLogger } from './logger.ts'
 import { publishNotification } from './notify-bus.ts'
 import type { NotifyPayload } from './contract.ts'
@@ -63,19 +63,29 @@ function isSubagent(session: SessionLike | undefined): boolean {
   return session?.header?.origin === 'subagent'
 }
 
-export function apply(ctx: Context, rawConfig?: Partial<NotifyConfig> | null): void {
-  // patch 里没有 config 时 YAML 会解析出 null，默认参数只对 undefined 生效，故显式兜底
-  const config = resolveConfig(Config, rawConfig ?? {}, name)
+export function apply(ctx: Context, rawConfig?: Partial<RawConfig> | null): void {
+  // ⚠ 不要在这里再调 resolveConfig()：cordis 在 apply() 之前已经用本模块导出的
+  //   `Config` 校验并填过默认值了（vendor/cordis/src/fiber.ts 的 resolveConfig），
+  //   传进来的就是带 volatile 引用的解析结果。二次校验会把 `{ get() }` 当成原始值，
+  //   直接报「enabled: expected boolean but got [object Object]」（2026-11-27 实测）。
+  //
+  // patch 里没有 config 时 YAML 解析出 null，默认参数只对 undefined 生效，故兜底：
+  // 空对象跑一次 schema 只为拿带默认值的引用（此时必然合法）。
+  const config = rawConfig === null || rawConfig === undefined ? parseConfig({}, name) : rawConfig as RawConfig
   const { info: log, warn } = createLogger(name, ctx)
 
   setRuntime({ config, log: { info: log, warn } })
 
-  if (!config.enabled) {
+  // ⚠ 配置是 volatile 的（九个字段全标了 .volatile()）：宿主热改时原地刷新快照、
+  //   不重挂插件，所以**不能**在这里读一次存起来。每次判定重读一遍（九个 get()，
+  //   极廉价）才能做到「保存即生效」。enabled 也不做装载期短路：关掉后再打开，
+  //   走的还是同一条判定路径。
+  if (!readConfig(config).enabled) {
     log('通知已关闭（config.enabled = false），插件已装载但不发任何通知')
-    return
   }
 
   // Typert Remote（客户端数据通道）：客户端靠它接通知载荷。
+  // 即使 enabled=false 也挂载：用户随时可能在配置页把它打开。
   ctx.plugin(NotifyRemote)
 
   const states = new Map<string, SessionState>()
@@ -90,11 +100,12 @@ export function apply(ctx: Context, rawConfig?: Partial<NotifyConfig> | null): v
         return
       }
 
+      const current = readConfig(config)
       const kind = reasonKind(event.data)
       const endedAt = typeof event.time === 'number' ? event.time : Date.now()
       const durationMs = previous.startedAt !== undefined ? Math.max(0, endedAt - previous.startedAt) : 0
       const facts: SessionFacts = { isSubagent: isSubagent(session), title: previous.title, id }
-      const decision = decideNotification(config, facts, { kind, durationMs, lastText: previous.lastText })
+      const decision = decideNotification(current, facts, { kind, durationMs, lastText: previous.lastText })
 
       // 回合已结束：回合级状态随本次判定用完即清，标题（会话级）保留。
       // 不清的话，下一回合没有 assistant/message 时会拿这一回合的旧正文发通知。
@@ -106,15 +117,15 @@ export function apply(ctx: Context, rawConfig?: Partial<NotifyConfig> | null): v
         return
       }
       const payload: NotifyPayload = {
-        title: decision.title ?? config.title,
+        title: decision.title ?? current.title,
         body: decision.body ?? '',
         kind,
         // 客户端点横幅时据此切回该会话
         sessionId: decision.sessionId ?? id,
         // 客户端据此决定是否带系统提示音（不传 = 响，与默认开一致）
-        sound: config.sound,
+        sound: current.sound,
         // 合成音效的音量（只对 whale 生效）
-        soundVolume: config.soundVolume,
+        soundVolume: current.soundVolume,
       }
       if (publishNotification(payload)) {
         log(`已通知：kind=${kind} 用时=${durationMs}ms 会话=${id} 正文="${payload.body}"`)
@@ -132,7 +143,7 @@ export function apply(ctx: Context, rawConfig?: Partial<NotifyConfig> | null): v
     if (id !== '') states.delete(id)
   })
 
-  log(`已装载：监听回合结束事件，通知原因码 ${config.notifyKinds.join(' / ')}`)
+  log(`已装载：监听回合结束事件，通知原因码 ${readConfig(config).notifyKinds.join(' / ')}`)
 }
 
 // KNOWN_KEYS 导出给测试用（未知配置键守卫）；resolveConfig 的校验语义见 config.ts
