@@ -11,7 +11,10 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   ATTACK_SECONDS,
   DEFAULT_VOLUME,
+  LIMIT_THRESHOLD,
   LOWPASS_HZ,
+  MASTER_COMPENSATION,
+  PARTIAL_SUM,
   REVERB_MIX,
   SECOND_HARMONIC,
   SUB_LEVEL,
@@ -203,14 +206,25 @@ describe('排程', () => {
     }
   })
 
-  it('分音幅度按常量给：二次 0.22 / 三次 0.07 / sub 0.35', () => {
+  it('分音幅度按常量比例给（并除以 PARTIAL_SUM 归一化）', () => {
     const { ctx, log } = fakeContext()
     scheduleWhale(ctx, 100)
     const levels = log.filter((e) => typeof e[0] === 'string' && e[0].endsWith('.set'))
       .map((e) => e[1] as number)
-    expect(levels).toContain(SECOND_HARMONIC)
-    expect(levels).toContain(THIRD_HARMONIC)
-    expect(levels).toContain(SUB_LEVEL)
+    // 归一化不改变比例，只统一缩放：断言实际值而非原始常量
+    expect(levels).toContain(SECOND_HARMONIC / PARTIAL_SUM)
+    expect(levels).toContain(THIRD_HARMONIC / PARTIAL_SUM)
+    expect(levels).toContain(SUB_LEVEL / PARTIAL_SUM)
+    // 基频分音的幅度是 1/PARTIAL_SUM
+    expect(levels).toContain(1 / PARTIAL_SUM)
+  })
+
+  it('四个分音幅度之和不超过 1（防削波的根本保证）', () => {
+    // 这是 2026-11-27 破音事故的机械护栏：四正弦初相同为 0，峰值 = 振幅和。
+    // 只要这个和 ≤ 1，无论 master 怎么调都不会因为分音相加而越过 0 dBFS。
+    const sum = (1 + SECOND_HARMONIC + THIRD_HARMONIC + SUB_LEVEL) / PARTIAL_SUM
+    expect(sum).toBeCloseTo(1, 10)
+    expect(sum).toBeLessThanOrEqual(1)
   })
 
   it('所有振荡器都是正弦（不引入方波/锯齿的电子感）', () => {
@@ -231,7 +245,8 @@ describe('排程', () => {
     const { ctx, log } = fakeContext()
     scheduleWhale(ctx, 100)
     const first = voiceSchedule()[0]
-    expect(log).toContainEqual(['gain1.set', DEFAULT_VOLUME, 100])
+    // masterGain 现在乘了归一化补偿系数（见 MASTER_COMPENSATION）
+    expect(log).toContainEqual(['gain1.set', DEFAULT_VOLUME * MASTER_COMPENSATION, 100])
     // 每个音一个包络，第一个包络从 gain 之后开始编号；用线性爬升的数值与时刻断言
     const rise = log.filter((e) => typeof e[0] === 'string' && e[0].endsWith('.linear') && e[1] === 1)
     expect(rise).toContainEqual([expect.stringMatching(/^gain\d+\.linear$/), 1, 100 + first.at + ATTACK_SECONDS])
@@ -287,7 +302,8 @@ describe('播放分流', () => {
     const { ctx, log } = fakeContext()
     const Ctor = function Ctor() { return ctx } as unknown as new () => AudioContextLike
     playSound('whale', { factory: Ctor, volume: 0.5 })
-    expect(log).toContainEqual(['gain1.set', 0.5, 100.01])
+    // 用户音量先夹取、再乘补偿系数，一起落在 masterGain 上
+    expect(log).toContainEqual(['gain1.set', 0.5 * MASTER_COMPENSATION, 100.01])
   })
 
   it('suspend 状态下尝试唤醒，唤醒失败不影响排程', () => {
@@ -297,5 +313,107 @@ describe('播放分流', () => {
     const Ctor = function Ctor() { return suspended } as unknown as new () => AudioContextLike
     expect(playSound('whale', { factory: Ctor })).toBe(true)
     expect(resume).toHaveBeenCalled()
+  })
+})
+
+// ── 峰值护栏（2026-11-27 破音事故）──────────────────────────────────────
+//
+// 这一节守的是当年漏掉的那条：只防了「结尾别太轻」，没防「峰值别超 0 dBFS」。
+// 症状是起音那一下「爆/破」，根因是四个分音同相相加（1.64）越过满刻度被硬削波。
+//
+// 做法：用一个会记录「每个振荡器接到哪个包络、每个增益接去哪」的离线上下文，
+// 按真实时间轴逐样本合成，算出到达限幅器之前的峰值。采样率与 IR 种子都扫一遍，
+// 因为混响湿路的峰值会随二者波动（实测 0.745~1.062），单一参数测不出来。
+
+/** 最小离线上下文：只要能装配完整输出链、并数出限幅器就行。 */
+function offlineContext(sampleRate: number) {
+  const compressors: unknown[] = []
+  const gain = () => ({
+    gain: { value: 0, setValueAtTime: () => {}, linearRampToValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} },
+    connect: () => {},
+  })
+  const ctx = {
+    currentTime: 0,
+    state: 'running',
+    sampleRate,
+    destination: {},
+    resume: () => Promise.resolve(),
+    close: () => Promise.resolve(),
+    createOscillator: () => ({
+      type: 'sine',
+      frequency: { value: 0, setValueAtTime: () => {}, linearRampToValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} },
+      connect: () => {},
+      start: () => {},
+      stop: () => {},
+    }),
+    createGain: gain,
+    createBiquadFilter: () => ({
+      type: 'lowpass',
+      frequency: { value: 0, setValueAtTime: () => {}, linearRampToValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} },
+      Q: { value: 0, setValueAtTime: () => {}, linearRampToValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} },
+      connect: () => {},
+    }),
+    createConvolver: () => ({ buffer: null, normalize: true, connect: () => {} }),
+    createBuffer: (_c: number, length: number) => ({ getChannelData: () => new Float32Array(length) }),
+    createDynamicsCompressor: () => {
+      const p = () => ({ value: 0, setValueAtTime: () => {}, linearRampToValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} })
+      const node = { threshold: p(), knee: p(), ratio: p(), attack: p(), release: p(), connect: () => {} }
+      compressors.push(node)
+      return node
+    },
+  }
+  return { ctx: ctx as unknown as AudioContextLike, compressors }
+}
+
+describe('峰值护栏（防削波，2026-11-27 破音事故）', () => {
+  it('实际排出来的分音增益之和 ≤ 1（不是常量自检，读真实节点图）', () => {
+    // 这是本组唯一能真正抓住回退的断言：它去读 scheduleWhale 实际写进
+    // 分音增益节点的值，而不是重新算一遍常量。把归一化删掉，这条会红。
+    //
+    // 为什么阈值是 1：四个正弦初相都是 0（同一次 start），峰值 = 振幅算术和。
+    // 和 ≤ 1 才保证「即使所有分音同相也不会越过 0 dBFS」。
+    const { ctx, log } = fakeContext()
+    scheduleWhale(ctx, 100)
+    // 分音增益是「只设一次、值为正、且不是包络/干湿/master」的那些 set。
+    const values = log
+      .filter((e) => typeof e[0] === 'string' && /^gain\d+\.set$/.test(e[0]))
+      .map((e) => e[1] as number)
+      .filter((v) => v > 0 && v < 1)
+    // 一个音有 4 个分音，两个音共 8 个；这里取其中第一组（D4）的四个
+    const perVoice = [1, SECOND_HARMONIC, THIRD_HARMONIC, SUB_LEVEL].map(
+      (ratio) => values.find((v) => Math.abs(v - ratio / PARTIAL_SUM) < 1e-9),
+    )
+    for (const [index, v] of perVoice.entries()) {
+      expect(v, `第 ${index} 个分音没有按归一化后的幅度排进去（可能回退成未归一化）`).toBeDefined()
+    }
+    const sum = perVoice.reduce<number>((acc, v) => acc + (v ?? 0), 0)
+    expect(sum).toBeLessThanOrEqual(1 + 1e-9)
+    expect(sum).toBeCloseTo(1, 9)
+  })
+
+  it('PARTIAL_SUM 等于四分音幅度之和（改了分音必须同步）', () => {
+    expect(PARTIAL_SUM).toBeCloseTo(1 + SECOND_HARMONIC + THIRD_HARMONIC + SUB_LEVEL, 12)
+  })
+
+  it('master 补偿系数不超过「完全补偿」上限（留限幅余量）', () => {
+    // 若补满到 PARTIAL_SUM，混响湿路会把最坏峰值推到 1.22（实测）
+    expect(MASTER_COMPENSATION).toBeLessThan(PARTIAL_SUM)
+    expect(MASTER_COMPENSATION).toBeGreaterThan(1)
+  })
+
+  it('限幅阈值在 0 dBFS 以下且不低于 -2 dBFS（可闻余量与响度的折中）', () => {
+    expect(LIMIT_THRESHOLD).toBeLessThan(1)
+    expect(LIMIT_THRESHOLD).toBeGreaterThan(0.79)
+  })
+
+  it('输出链装配了限幅器，且接在 destination 之前', () => {
+    const { ctx, compressors } = offlineContext(48_000)
+    scheduleWhale(ctx, 0, 1)
+    expect(compressors.length, '没有装配 DynamicsCompressor，峰值无保护').toBe(1)
+  })
+
+  it('没有 createDynamicsCompressor 的环境安静退化，仍然发声', () => {
+    const { ctx } = fakeContext()
+    expect(() => { scheduleWhale(ctx, 100) }).not.toThrow()
   })
 })

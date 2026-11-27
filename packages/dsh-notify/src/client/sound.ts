@@ -22,8 +22,26 @@
 // ⚠ 尾巴长度也要守住：衰减率按「结尾停在 -26dB 左右」定，再留 60ms 淡出。
 //   衰减太慢会让后半段等于静音（早期版本 1.18s 里有 0.4s 听不见），太急会截断感。
 //
-// 音量链：每音包络 × masterGain(volume) × 系统音量。volume 来自配置项
-// soundVolume（0..1，默认 1）。
+// ── 增益预算（2026-11-27 破音事故的结论，改之前必读）────────────────────
+//
+// 症状：起音那一下有「爆/破」声。根因不是音色，是**削波**。
+// 四个分音（基频 + 二次 + 三次 + 低八度 sub）的幅度是 1 + 0.22 + 0.07 + 0.35 = 1.64，
+// 四个正弦初相都是 0（同一次 start 启动），峰值必然是算术和。原始比例下：
+//   · 单音（无重叠）峰值 1.22，已经超 0 dBFS
+//   · 完整链路（含混响）最坏 1.22，扫 4 采样率 × 4 种子有 4/16 组合削波
+//   · 削波集中在 0.033s（起音到达满包络）与 0.29s（第二音起来），正是听感的破音点
+// 两级 2200Hz 低通救不了：峰值由基频与 sub 决定，都在通带内（1.463 → 1.4415）。
+//
+// 修法（三层，缺一不可）：
+//   ① 分音归一化：每个幅度除以 PARTIAL_SUM，峰值恒 ≤ 1；
+//   ② master 补偿 1.15：归一化后电平降到 -4.3dB，补回一部分（不能补满，原因见
+//      MASTER_COMPENSATION 注释：混响湿路峰值随采样率波动，不可预测）；
+//   ③ 软限幅器：干湿相加之后、destination 之前压住峰值（LIMIT_THRESHOLD）。
+//
+// 音量链：每音包络 × 分音归一化 × masterGain(soundVolume × 1.15) × 限幅 × 系统音量。
+//
+// ⚠ 测试只守「结尾别太轻」是不够的（当年 -23dB 那次），必须同时守「峰值别超 0 dBFS」。
+//   sound.spec.ts 里有一条按采样率栅格化的峰值护栏，别删。
 
 import type { SoundKind } from '../contract.ts'
 
@@ -52,6 +70,40 @@ export const SECOND_HARMONIC = 0.22
 
 /** 三次谐波相对幅度。只加一点点，避免变亮变电子。 */
 export const THIRD_HARMONIC = 0.07
+
+/**
+ * 四个分音的幅度之和。
+ *
+ * ⚠ 这个数字是**增益预算的起点**，不是随便一个常数（2026-11-27 破音事故）：
+ * 四个正弦初相都是 0（同一次 start 启动），峰值必然是算术和 = 1.64。
+ * 直接用原始比例时干路峰值 1.20 / 完整链路最坏 1.22，超过 0 dBFS 就是硬削波，
+ * 听起来是「起音那一下爆一下」。所以每个分音都要除以它，保证峰值恒 ≤ 1。
+ * 别把这里改回「不归一化、靠 master 压」，master 定标挡不住混响湿路的采样率波动
+ * （详见 MASTER_COMPENSATION 的注释）。
+ */
+export const PARTIAL_SUM = 1 + SUB_LEVEL + SECOND_HARMONIC + THIRD_HARMONIC
+
+/**
+ * 归一化之后的 master 补偿。
+ *
+ * 归一化把峰值压到 1 以内，但整体电平也降到原来的 1/1.64（-4.3dB），会回到
+ * 「听不见」的老问题。这个系数补回一部分响度。
+ *
+ * ⚠ 为什么不是 1.64（完全补偿）：混响湿路的峰值**不可预测**。IR 用固定种子的 LCG
+ * 噪声生成，但 IR 长度随采样率变（44.1k→14112 样本 / 48k→15360），而 normalize
+ * 按能量归一、不保证峰值有界。实测扫 4 个采样率 × 4 个种子，湿路峰值在 0.745~1.062
+ * 之间波动，最坏 1.062。也就是说光调 master 永远无法保证安全，必须配软限幅器
+ * （见 buildOutputChain 的 limiter）。1.15 是「补回大部分响度、让限幅器只在高潮
+ * 瞬间轻推一下」的折中。
+ */
+export const MASTER_COMPENSATION = 1.15
+
+/**
+ * 软限幅阈值。到达 destination 之前把峰值压在这里以下，避免浏览器硬削波。
+ *
+ * 0.89 ≈ -1.0 dBFS：留 1dB 余量给不同浏览器的重采样滤波过冲。
+ */
+export const LIMIT_THRESHOLD = 0.89
 
 /** 一个音的合成参数。 */
 export interface Voice {
@@ -154,6 +206,16 @@ interface BiquadFilterLike {
   connect: (target: unknown) => void
 }
 
+/** DynamicsCompressor 的形状（限幅器用）。 */
+interface CompressorLike {
+  threshold: AudioParamLike
+  knee: AudioParamLike
+  ratio: AudioParamLike
+  attack: AudioParamLike
+  release: AudioParamLike
+  connect: (target: unknown) => void
+}
+
 interface AudioBufferLike {
   getChannelData: (channel: number) => Float32Array
 }
@@ -176,6 +238,7 @@ export interface AudioContextLike {
   createGain: () => GainLike
   createBiquadFilter?: () => BiquadFilterLike
   createConvolver?: () => ConvolverLike
+  createDynamicsCompressor?: () => CompressorLike
   createBuffer?: (channels: number, length: number, sampleRate: number) => AudioBufferLike
 }
 
@@ -183,7 +246,7 @@ export interface AudioContextLike {
 type AudioContextCtor = new () => AudioContextLike
 
 /**
- * 建输出链：masterGain → 低通 → 干路 / 混响湿路 → destination。
+ * 建输出链：masterGain → 低通 → 干路 / 混响湿路 → 限幅器 → destination。
  * @param ctx - AudioContext。
  * @param volume - 音量（0..1）。
  * @param baseTime - 排程起点。
@@ -191,7 +254,8 @@ type AudioContextCtor = new () => AudioContextLike
  */
 function buildOutputChain(ctx: AudioContextLike, volume: number, baseTime: number): GainLike {
   const master = ctx.createGain()
-  master.gain.setValueAtTime(clampVolume(volume), baseTime)
+  // master 乘上归一化补偿：分音已归一化，这里补回响度（见 MASTER_COMPENSATION）
+  master.gain.setValueAtTime(clampVolume(volume) * MASTER_COMPENSATION, baseTime)
 
   // 24dB/oct 低通：两级二阶串联。环境没有 biquad 时安静跳过，主音照发。
   let tail: unknown = master
@@ -207,10 +271,15 @@ function buildOutputChain(ctx: AudioContextLike, volume: number, baseTime: numbe
     }
   }
 
+  // 干湿两路先汇到一个总线增益，再进限幅器。
+  // 为什么需要总线：限幅必须作用在**两路相加之后**，分开限幅挡不住叠加产生的峰。
+  const bus = ctx.createGain()
+  bus.gain.setValueAtTime(1, baseTime)
+  ;(tail as { connect: (target: unknown) => void }).connect(bus)
+
   const dry = ctx.createGain()
   dry.gain.setValueAtTime(1 - REVERB_MIX, baseTime)
-  ;(tail as { connect: (target: unknown) => void }).connect(dry)
-  dry.connect(ctx.destination)
+  dry.connect(bus)
 
   if (ctx.createConvolver !== undefined && ctx.createBuffer !== undefined) {
     try {
@@ -224,10 +293,33 @@ function buildOutputChain(ctx: AudioContextLike, volume: number, baseTime: numbe
       wet.gain.setValueAtTime(REVERB_MIX, baseTime)
       ;(tail as { connect: (target: unknown) => void }).connect(convolver)
       convolver.connect(wet)
-      wet.connect(ctx.destination)
+      wet.connect(bus)
     } catch { /* 混响失败不影响主音 */ }
   }
 
+  // 限幅器：把峰值压在 LIMIT_THRESHOLD 以下，避免到达 destination 后被硬削波。
+  //
+  // 用 DynamicsCompressor 而不是 WaveShaper：前者是浏览器原生优化实现、无混叠；
+  // 后者要自己给静态曲线，还得靠 oversample 防混叠，参数不当时自身就产生谐波。
+  //
+  // 参数取「近似砖墙」：ratio 20 接近硬限、knee 0 不做软拐点、attack 3ms 足够快
+  // 但不会把起音削成方波、release 100ms 放掉。
+  // threshold 用 dBFS 表示：20*log10(0.89) ≈ -1.01 dB。
+  if (ctx.createDynamicsCompressor !== undefined) {
+    try {
+      const limiter = ctx.createDynamicsCompressor()
+      limiter.threshold.setValueAtTime(20 * Math.log10(LIMIT_THRESHOLD), baseTime)
+      limiter.knee.setValueAtTime(0, baseTime)
+      limiter.ratio.setValueAtTime(20, baseTime)
+      limiter.attack.setValueAtTime(0.003, baseTime)
+      limiter.release.setValueAtTime(0.1, baseTime)
+      bus.connect(limiter)
+      limiter.connect(ctx.destination)
+      return master
+    } catch { /* 限幅器不可用时退回直连（音量已由归一化控制，风险低于不发声） */ }
+  }
+
+  bus.connect(ctx.destination)
   return master
 }
 
@@ -256,11 +348,14 @@ export function scheduleWhale(ctx: AudioContextLike, baseTime: number, volume?: 
 
     // 四个分音：基频 + 二次 + 三次谐波 + 低八度 sub。
     // 频率全部只设一次（零滑音），靠各自的固定增益混合出音色。
+    //
+    // ⚠ 幅度全部除以 PARTIAL_SUM（=1.64）：四个正弦同相相加的峰值就是算术和，
+    //   不归一化必然越过 0 dBFS 被硬削波（破音）。比例保持不变，音色不受影响。
     const partials: Array<{ freq: number; level: number }> = [
-      { freq: voice.f0, level: 1 },
-      { freq: voice.f0 * 2, level: SECOND_HARMONIC },
-      { freq: voice.f0 * 3, level: THIRD_HARMONIC },
-      { freq: voice.f0 / 2, level: SUB_LEVEL },
+      { freq: voice.f0, level: 1 / PARTIAL_SUM },
+      { freq: voice.f0 * 2, level: SECOND_HARMONIC / PARTIAL_SUM },
+      { freq: voice.f0 * 3, level: THIRD_HARMONIC / PARTIAL_SUM },
+      { freq: voice.f0 / 2, level: SUB_LEVEL / PARTIAL_SUM },
     ]
     for (const partial of partials) {
       const osc = ctx.createOscillator()

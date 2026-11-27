@@ -1,0 +1,58 @@
+# 变更记录
+
+本文件只记**发出去的版本相对上一版变了什么**，格式遵循
+[Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循
+[语义化版本](https://semver.org/lang/zh-CN/)。
+
+三处文档分工，别写串：
+
+| 想知道 | 看哪里 |
+|---|---|
+| 这个版本变了什么 | 本文件 |
+| 这个插件现在怎么用、有什么限制 | [README.md](README.md) |
+| 某个决定当时为什么这么定 | `docs/issues/`（每条一个 issue） |
+| 系统当前状态的稳定事实（架构、模块、约定） | `docs/wiki/00-变更日志.md` |
+
+分组词固定为 **新增 / 变更 / 弃用 / 移除 / 修复 / 安全**，没有内容的分组不写。
+
+## [未发布]
+
+## [0.1.0] — 2026-11-27
+
+首个发布版本（npm 上此前没有任何版本）。
+
+### 新增
+
+- 回合（turn）跑完时发一条系统通知，通知由客户端半边的系统 Notification API 发出，
+  横幅归属是 DSH 本身，点一下唤起 DSH Desktop。
+- 点横幅切回触发这条通知的会话（载荷带会话 id，需要宿主的 `uiWorkspace` 服务；
+  取不到时只唤起窗口，不切会话）。
+- 四道闸决定发不发：总开关 `enabled`、结束原因 `notifyKinds`、子代理
+  `includeSubagents`、最短耗时 `minDurationMs`。默认只报 `completed` 与 `error`。
+- 通知内容可配：标题 `title`（会话有标题时拼成 `标题 · 会话名`）、正文摘要开关
+  `showSummary` 与字数上限 `summaryMaxChars`。
+- 提示音三档 `sound`：`none` 静音、`system` 用系统通知自带提示音、`whale` 由插件
+  实时合成（Web Audio，不带音频文件）。合成音效的音量由 `soundVolume` 控制。
+- 插件详情页的可视配置界面：九个参数点选、拖动、输入，保存后立即生效（配置字段是
+  volatile 的，宿主原地刷新引用，不重挂插件）；合成音效可当场试听。
+- 插件日志双写（console 与 `$DSH_HOME/logs/dsh-notify.log`），每次不通知也记原因码。
+- 真机验收脚本 `pnpm verify:notify`。
+
+### 修复
+
+发布前修掉的问题。0.1.0 之前没有对外版本，所以用户不会遇到；列出来是为了让后来者
+知道这些坑存在。
+
+- 跨回合正文串台：回合级状态没在 `turn/start` 重置，下一回合没有助手消息时会把上一
+  回合的旧回复当正文发出去。改为回合开始即清、`turn/end` 用完即清，并补 8 条单测。
+- 音效起音爆音：四个分音（基频 1 + 二次 0.22 + 三次 0.07 + 低八度 sub 0.35 = 1.64）
+  初相同为 0、峰值是算术和，越过 0 dBFS 被浏览器硬削波。修法三层：分音归一化（÷1.64）、
+  master 补偿 1.15、`DynamicsCompressor` 软限幅（-1 dBFS）。补偿不能补满是因为混响
+  湿路峰值随采样率与 IR 种子波动（实测 4 采样率 × 4 种子，湿路峰值 0.745~1.062）。
+- 发布面带源码：client 段关了 sourcemap，map 里的 `sourcesContent` 会把 `src/**/*.tsx`
+  连同内联依赖全文打进 tarball。
+- 点横幅切会话误报「不可用」：改成在点击那一刻查 `uiWorkspace` 服务（web 模式下插件
+  装载得比 ui-workspace 早，装载时查不到不等于点击时没有）。
+
+[未发布]: https://github.com/dreamariner/dsh-notify/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/dreamariner/dsh-notify/releases/tag/v0.1.0
