@@ -4,9 +4,10 @@
 // 触发这条通知的会话。
 //
 // 为什么在客户端发：桌面端（Electron）的渲染进程发出来的横幅，归属就是应用本身
-// （显示「DeepSeek Harness」），点一下时 macOS 激活应用，桌面端的
-// activate → focusPrimaryWindow 逻辑会把 DSH Desktop 的窗口拉到前台。
-// 宿主自己用 osascript 发的话，归属是「脚本编辑器」，点它唤起的是脚本编辑器。
+// （显示「DeepSeek Harness」），点一下系统会激活应用（macOS 靠 activate 事件、
+// Windows 靠系统的应用激活），桌面端的 focusPrimaryWindow 逻辑把窗口拉到前台。
+// 宿主侧兜底无论用什么实现，横幅归属都是别的进程（macOS 的 osascript 归属
+// 「脚本编辑器」），点它唤起的也是那个进程——这正是没有兜底通道的原因。
 //
 // 切会话：载荷里带会话 id，点击时用客户端的 uiWorkspace.openSession 切过去
 // （uiWorkspace 是可选服务：取不到就只唤起窗口，不切会话）。
@@ -125,8 +126,8 @@ function postNotification(payload: NotifyPayload, onClick: (sessionId: string) =
     // 合成失败（环境不支持 / 自动播放策略）不影响横幅，所以不看返回值。
     playSound(payload.sound ?? 'system', { volume: payload.soundVolume })
     notification.onclick = () => {
-      // 点横幅：先把窗口拉到前台（macOS 激活应用后由桌面端 focusPrimaryWindow 兜底），
-      // 再切回这条通知对应的会话。
+      // 点横幅：先把窗口拉到前台（macOS 激活应用、Windows 的 toast 点击同样会激活
+      // 应用窗口，focusPrimaryWindow 兜底），再切回这条通知对应的会话。
       try { window.focus() } catch { /* 聚焦失败不影响已弹出的通知 */ }
       if (payload.sessionId !== undefined) {
         onClick(payload.sessionId)
