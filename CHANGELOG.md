@@ -17,6 +17,8 @@
 
 ## [未发布]
 
+## [0.1.1] — 2026-11-28
+
 ### 变更
 
 - 默认提示音由 `system` 改为 `whale`（内置实时合成的鲸鱼音）：没显式配置 `sound` 的
@@ -70,5 +72,6 @@
 - 点横幅切会话误报「不可用」：改成在点击那一刻查 `uiWorkspace` 服务（web 模式下插件
   装载得比 ui-workspace 早，装载时查不到不等于点击时没有）。
 
-[未发布]: https://github.com/dreamariner/dsh-notify/compare/v0.1.0...HEAD
+[未发布]: https://github.com/dreamariner/dsh-notify/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/dreamariner/dsh-notify/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/dreamariner/dsh-notify/releases/tag/v0.1.0
