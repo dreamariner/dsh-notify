@@ -43,8 +43,8 @@ DSH 仍在后台跑，这种「活干完了但没人知道」的场景最需要�
 | 值 | 效果 |
 |---|---|
 | `none` | 完全静音 |
-| `system`（默认） | 系统通知自带的提示音，音色由系统通知设置决定 |
-| `whale` | 关掉系统提示音，改由插件合成「鲸鱼」音 |
+| `system` | 系统通知自带的提示音，音色由系统通知设置决定 |
+| `whale`（默认） | 关掉系统提示音，改由插件合成「鲸鱼」音 |
 
 `whale` 是**实时合成**的，不带音频文件，总长约 0.86 秒（两个音）：
 
@@ -114,7 +114,7 @@ pnpm profile:add --remove # 反向卸载（含名单清理）
     title: DSH
     showSummary: true
     summaryMaxChars: 120
-    sound: whale            # 非默认（默认 system）
+    sound: system           # 非默认（默认 whale）
     soundVolume: 1
 ```
 
@@ -127,7 +127,7 @@ pnpm profile:add --remove # 反向卸载（含名单清理）
 | `title` | string | `DSH` | 通知标题 |
 | `showSummary` | boolean | `true` | 正文是否带助手消息摘要 |
 | `summaryMaxChars` | number | `120` | 摘要最大字数（下限 1） |
-| `sound` | `none` / `system` / `whale` | `system` | 提示音。见下节 |
+| `sound` | `none` / `system` / `whale` | `whale` | 提示音。见下节 |
 | `soundVolume` | number | `1` | 提示音音量（0..1），只对合成音效生效 |
 
 ### 只有一条路：客户端弹

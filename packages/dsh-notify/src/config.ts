@@ -110,7 +110,7 @@ export const Config: z<RawConfig> = z.object({
   title: z.string().default('DSH').volatile(),
   showSummary: z.boolean().default(true).volatile(),
   summaryMaxChars: z.number().min(1).default(120).volatile(),
-  sound: z.union(SOUND_KINDS).default('system').volatile(),
+  sound: z.union(SOUND_KINDS).default('whale').volatile(),
   soundVolume: z.number().min(0).max(1).default(1).volatile(),
 }) as unknown as z<RawConfig>
 

@@ -72,7 +72,7 @@ interface NotifyPayload {
   kind: string
   /** 触发通知的会话 id，点击横幅时据此切回该会话。 */
   sessionId?: string
-  /** 提示音种类；缺省按 `system` 处理。 */
+  /** 提示音种类；缺省按 `whale`（配置默认档）处理。 */
   sound?: SoundKind
   /** 提示音音量（0..1），只对 whale 生效。 */
   soundVolume?: number
@@ -124,7 +124,7 @@ function postNotification(payload: NotifyPayload, onClick: (sessionId: string) =
     const notification = new Notification(payload.title, notificationOptions(payload))
     // whale 档下系统提示音已静音（silent: true），这里补上合成的鲸鱼音。
     // 合成失败（环境不支持 / 自动播放策略）不影响横幅，所以不看返回值。
-    playSound(payload.sound ?? 'system', { volume: payload.soundVolume })
+    playSound(payload.sound ?? 'whale', { volume: payload.soundVolume })
     notification.onclick = () => {
       // 点横幅：先把窗口拉到前台（macOS 激活应用、Windows 的 toast 点击同样会激活
       // 应用窗口，focusPrimaryWindow 兜底），再切回这条通知对应的会话。

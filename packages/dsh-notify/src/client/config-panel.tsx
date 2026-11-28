@@ -85,8 +85,8 @@ const NOTIFY_KINDS: ReadonlyArray<{ value: string; label: string; hint: string }
 /** 音效选项。 */
 const SOUND_OPTIONS: ReadonlyArray<{ value: SoundKind; label: string }> = [
   { value: 'none', label: '静音' },
-  { value: 'system', label: '系统提示音（默认）' },
-  { value: 'whale', label: '鲸鱼音（插件合成）' },
+  { value: 'system', label: '系统提示音' },
+  { value: 'whale', label: '鲸鱼音（默认）' },
 ]
 
 /** 把宿主给的值收成强类型配置；缺字段用默认值兜底。 */
@@ -101,7 +101,7 @@ function normalize(raw: Record<string, unknown> | undefined): NotifyConfig {
     title: read('title', 'DSH'),
     showSummary: read('showSummary', true),
     summaryMaxChars: read('summaryMaxChars', 120),
-    sound: read('sound', 'system'),
+    sound: read('sound', 'whale'),
     soundVolume: read('soundVolume', 1),
   }
 }

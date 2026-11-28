@@ -157,8 +157,8 @@ describe('配置范围校验', () => {
     expect(config.minDurationMs).toBe(0)
   })
 
-  it('sound 缺省为 system（默认用系统提示音）', () => {
-    expect(resolveNotifyConfig({}).sound).toBe('system')
+  it('sound 缺省为 whale（默认用内置合成的鲸鱼音）', () => {
+    expect(resolveNotifyConfig({}).sound).toBe('whale')
   })
 
   it('sound 接受 none / system / whale 三档', () => {
@@ -203,7 +203,7 @@ describe('volatile 契约（插件详情页配置 UI 的前提）', () => {
     const parsed = parse({})
     expect(parsed.enabled.get()).toBe(true)
     expect(parsed.notifyKinds.get()).toEqual(['completed', 'error'])
-    expect(parsed.sound.get()).toBe('system')
+    expect(parsed.sound.get()).toBe('whale')
     expect(parsed.soundVolume.get()).toBe(1)
   })
 
