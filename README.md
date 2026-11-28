@@ -76,7 +76,7 @@ DSH 仍在后台跑，这种「活干完了但没人知道」的场景最需要�
 
 ## 安装
 
-**想用**（npm 发布后）：
+**想用**（npm 装包）：
 
 - desktop 应用：Plugin Manager → 「添加插件」→ 输入包名 **`@dreamariner/dsh-notify`**。
   装好后列表里显示为「**DSH 通知**」，详情页里的组件 id 是 **`dsh-notify`**
@@ -271,5 +271,6 @@ scripts/                            # 仓根脚本：ensure-protocol（装协议
 pnpm --filter @dreamariner/dsh-notify publish
 ```
 
-发布前检查：`locale/*.json` 的 `meta.title` / `meta.description` 换成真实文案、
-`icon.svg` 换成原创图形（Plugin Manager 与 Settings 会展示它们）。
+发新版流程：版本号按语义化版本推进，把 CHANGELOG.md 的「未发布」段落改成新版本号
+并补齐条目，再跑上面的发布命令。`locale/*.json` 与 `icon.svg` 已是真实文案 / 原创图形
+（0.1.0 前完成），后续如有改动保持真实即可（Plugin Manager 与 Settings 会展示它们）。
