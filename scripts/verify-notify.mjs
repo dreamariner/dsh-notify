@@ -131,14 +131,17 @@ while (Date.now() - started < TIMEOUT_MS) {
   if (decided !== undefined) { hit = decided; break }
 }
 
+// 退出走 exitCode 哨兵，不直接 process.exit：脚本全程有 fetch（RPC 调实例），
+// Windows 上带着未排空的套接字句柄直接 exit 会撞 libuv 断言（0xC0000409）。
 if (hit === null) {
   console.error('[verify] ✗ 超时：日志里没有出现本回合的决策记录（回合可能还在跑）')
   console.error(`[verify] 日志文件：${LOG}`)
-  process.exit(1)
+  process.exitCode = 1
+} else {
+  const notified = hit.includes('已通知')
+  console.log(`[verify] ${notified ? '✓ 已发通知' : '✗ 未发通知'} ${hit}`)
+  console.log(notified
+    ? '[verify] 请看一眼屏幕，确认 macOS 横幅真的弹出来了'
+    : '[verify] 插件记录了不通知的原因（见上面 reason 码），按预期即验收通过')
+  process.exitCode = notified ? 0 : 2
 }
-const notified = hit.includes('已通知')
-console.log(`[verify] ${notified ? '✓ 已发通知' : '✗ 未发通知'} ${hit}`)
-console.log(notified
-  ? '[verify] 请看一眼屏幕，确认 macOS 横幅真的弹出来了'
-  : '[verify] 插件记录了不通知的原因（见上面 reason 码），按预期即验收通过')
-process.exit(notified ? 0 : 2)
