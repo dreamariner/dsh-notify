@@ -17,6 +17,14 @@
 
 ## [未发布]
 
+### 修复
+
+- 提示音下拉展开后的选项列表在 Windows 深色主题下白底：展开列表是 Chromium 自绘弹层，
+  页面 CSS 够不到，配色只认 select 元素的 `color-scheme`，此前无人声明、默认按 light
+  处理（macOS 弹层走系统 NSMenu 跟随系统外观，问题被掩盖）。select 样式（源自
+  dsh-ui-cell）现按宿主主题属性 `body[data-ds-dark-theme]` 声明 `color-scheme: dark`
+  （亮色显式 `light`），弹层配色与面板同源，应用内主题切换立即生效。
+
 ## [0.1.0] — 2026-11-27
 
 首个发布版本（npm 上此前没有任何版本）。
