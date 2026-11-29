@@ -25,6 +25,13 @@
   client 半边热替换（重建 `lib/client.js` 即触发）：之后配置页照常渲染，但保存永远失败，
   且 profile patch 不变、日志无错。改为只取用不释放，并加静态护栏
   （`tests/client-boundary.spec.ts`）。详见 [docs/issues/003](docs/issues/003-fix-配置保存恒被拒.md)
+- **提示音下拉弹层在 Windows 深色主题下仍白底（修正 0.1.1 的修法）**：0.1.1 按上游
+  issue 039 只声明了 `color-scheme`，实测无效。Windows / Linux 展开后的列表是页面外的
+  系统控件，底色取自 select 元素自身的 `background`，条目文字取自 `option` 的 `color`；
+  本插件的 select 是 `transparent`（视觉底色在包裹层上），弹层就回落到白。上游 issue 040
+  改为不透明 `--dsw-alias-bg-layer-1` + `option` 显式配色 + 包裹层圆角裁剪，插件重新
+  `add --force select` 吃到。另把复制件样式注入改为「已有 `<style>` 就更新内容」，
+  client 热替换后样式立即跟着新模块走，不必刷新窗口
 
 ## [0.1.1] — 2026-11-28
 

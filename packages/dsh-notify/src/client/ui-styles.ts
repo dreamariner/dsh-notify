@@ -48,13 +48,20 @@ export const ALL_STYLES: readonly string[] = [
 
 /**
  * 把复制件样式注入文档（幂等）。
- * 多次调用只注入一次；环境没有 document（如单测）时安静跳过。
+ * 已有同 id 的 `<style>` 时只更新内容不重复插入：客户端热替换后样式跟着新模块走，
+ * 否则旧样式会一直挂在页面上（改样式后必须刷新窗口才生效）。
+ * 环境没有 document（如单测）时安静跳过。
  */
 export function injectStyles(): void {
   if (typeof document === 'undefined') return
-  if (document.getElementById(STYLE_ID) !== null) return
+  const text = ALL_STYLES.join('\n')
+  const existing = document.getElementById(STYLE_ID)
+  if (existing !== null) {
+    if (existing.textContent !== text) existing.textContent = text
+    return
+  }
   const style = document.createElement('style')
   style.id = STYLE_ID
-  style.textContent = ALL_STYLES.join('\n')
+  style.textContent = text
   document.head.appendChild(style)
 }
