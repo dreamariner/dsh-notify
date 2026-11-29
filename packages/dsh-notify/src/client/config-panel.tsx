@@ -170,7 +170,7 @@ export function ConfigPanel({ view = 'page', form }: ConfigPanelProps) {
     setMessage(undefined)
     try {
       const ok = await form.mutate(ops, snapshot?.revision)
-      setMessage(ok ? '已保存（立即生效，不用重启）' : '宿主拒绝了这次修改（可能配置不可写）')
+      setMessage(ok ? '已保存（立即生效，不用重启）' : '保存被拒：宿主不接受这次修改（可能配置不可写；若刚热更新过插件，刷新窗口后重试）')
     } catch (error) {
       setMessage(`保存失败：${error instanceof Error ? error.message : String(error)}`)
     } finally {

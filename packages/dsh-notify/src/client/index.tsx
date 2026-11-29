@@ -185,12 +185,14 @@ export function apply(rawCtx: unknown): void {
   //      所以面板得自己向 configForms 要一份；
   //   ② 插槽 key 是**包名** `@dreamariner/dsh-notify`（PluginManagerPage 传 pkg.name），
   //      而 settings namespace 是**条目 id** `dsh-notify`，两者不同名；
-  //   ③ 表单实例由本插件创建、本插件释放（ConfigForms 按 namespace 缓存实例，
-  //      别处可能还在用，不能交给组件在卸载时 dispose）。
+  //   ③ 表单实例**只取用、不释放**：`configForms.get()` 返回 ui-settings 按 namespace
+  //      缓存的共享实例，生命周期归 ConfigForms（provider 释放时统一 dispose）。
+  //      插件自己 dispose 会把缓存里的实例永久弄死（get 不会重建），客户端热替换
+  //      （改 lib/client.js 即触发）之后保存恒失败，报「宿主拒绝了这次修改」。
+  //      2026-11-29 实测：重建 client.js 后保存必失败，刷新窗口（provider 重建）才恢复。
   ctx.inject?.(['slots', 'configForms'], (scoped: unknown) => {
     const { slots, configForms } = scoped as { slots: SlotsLike; configForms: ConfigFormsLike }
     const form = configForms.get<Record<string, unknown>>(SETTINGS_NAMESPACE)
-    ctx.effect?.(() => () => { form.dispose() }, 'dsh-notify: config form')
     slots.inject('plugins.bundle.config', () => slots.register({
       name: 'plugins.bundle.config',
       key: PACKAGE_NAME,

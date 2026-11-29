@@ -17,6 +17,15 @@
 
 ## [未发布]
 
+### 修复
+
+- **配置保存恒被拒（假报「宿主拒绝了这次修改」）**：插件客户端在 teardown 时
+  dispose 了 `ctx.configForms.get()` 返回的**共享缓存实例**，而 DSH 的 `get()` 不会重建
+  已 dispose 的实例，`mutate()` 第一步就本地返回 false，宿主根本没收到请求。典型触发是
+  client 半边热替换（重建 `lib/client.js` 即触发）：之后配置页照常渲染，但保存永远失败，
+  且 profile patch 不变、日志无错。改为只取用不释放，并加静态护栏
+  （`tests/client-boundary.spec.ts`）。详见 [docs/issues/003](docs/issues/003-fix-配置保存恒被拒.md)
+
 ## [0.1.1] — 2026-11-28
 
 ### 变更

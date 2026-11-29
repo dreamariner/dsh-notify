@@ -76,4 +76,13 @@ describe('client 插件装配面（issue 002 踩过的两个坑）', () => {
     expect(code).toMatch(/PACKAGE_NAME = '@dreamariner\/dsh-notify'/)
     expect(code).toMatch(/SETTINGS_NAMESPACE = 'dsh-notify'/)
   })
+
+  // 坑 3：configForms.get() 返回的是 ui-settings 按 namespace 缓存的共享实例，get 不重建。
+  // 插件自己 dispose 一次，缓存里那份就永久失效：客户端热替换（重建 lib/client.js 即触发）
+  // 后保存恒返回 false，界面报「宿主拒绝了这次修改」，而同一次保存宿主根本没收到请求
+  // （profile patch 不变、日志无错）。释放归 ConfigForms 管，插件只取用（2026-11-29 实测）。
+  it('不 dispose 共享的 configForms 实例', () => {
+    expect(bare, 'form.dispose() 会弄死 ConfigForms 缓存里的共享实例，热更新后保存恒失败')
+      .not.toMatch(/form\.dispose\(/)
+  })
 })
