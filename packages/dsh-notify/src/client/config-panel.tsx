@@ -124,8 +124,9 @@ function toOps(draft: NotifyConfig, accepted: NotifyConfig): Array<{ op: 'set'; 
  * @returns 面板元素，或摘要文本。
  */
 export function ConfigPanel({ view = 'page', form }: ConfigPanelProps) {
-  // 样式必须在任何组件渲染前注入（幂等）
-  useEffect(() => { injectStyles() }, [])
+  // 样式必须在任何组件渲染前注入；injectStyles 返回配对的 dispose（引用计数，
+  // 面板卸载时计数减一，归零才移除共享块，见 issue 044）
+  useEffect(() => injectStyles(), [])
 
   // 订阅宿主表单：首帧用 getSnapshot()，之后随 subscribe 更新。
   // 不用 useSyncExternalStore 是因为要兼容没有 form 的情况（getServerSnapshot 用不上）。
