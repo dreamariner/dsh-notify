@@ -85,7 +85,7 @@
     "@deepseek-ai/dsh-typert-generator": "0.2.2-rc.5",
     "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5",
     "@deepseek-ai/schemastery": "3.19.0",
-    "@dreamariner/dsh-ctl": "^0.7.0",
+    "@dreamariner/dsh-ctl": "^0.7.1",
     "@types/node": "^24",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.3.7",
