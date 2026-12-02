@@ -61,7 +61,7 @@ DSH 仍在后台跑，这种「活干完了但没人知道」的场景最需要�
   起音那一下的「爆音」：四分音同相相加曾达到 1.64 倍满刻度，被浏览器硬削波。
   详见 `src/client/sound.ts` 文件头的增益预算说明。
 
-**音量**由 `soundVolume` 控制（0..1，默认 1）。这是插件这一层的唯一旋钮，
+**音量**由 `soundVolume` 控制（0..1，默认 0.5）。这是插件这一层的唯一旋钮，
 最终音量 = 本值 × 补偿系数 1.15 × 限幅 × 系统音量 × 通知设置里的音量。
 补偿系数是归一化的必要补偿（不补会整体轻 4.3dB，回到「听不见」的老问题），
 它不跟 `soundVolume` 联动，用户在配置页看到的百分比仍然是自己的音量。
@@ -115,7 +115,7 @@ pnpm profile:add --remove # 反向卸载（含名单清理）
     showSummary: true
     summaryMaxChars: 120
     sound: system           # 非默认（默认 whale）
-    soundVolume: 1
+    soundVolume: 0.5
 ```
 
 | 配置项 | 类型 | 默认 | 说明 |
@@ -128,7 +128,7 @@ pnpm profile:add --remove # 反向卸载（含名单清理）
 | `showSummary` | boolean | `true` | 正文是否带助手消息摘要 |
 | `summaryMaxChars` | number | `120` | 摘要最大字数（下限 1） |
 | `sound` | `none` / `system` / `whale` | `whale` | 提示音。见下节 |
-| `soundVolume` | number | `1` | 提示音音量（0..1），只对合成音效生效 |
+| `soundVolume` | number | `0.5` | 提示音音量（0..1），只对合成音效生效 |
 
 ### 只有一条路：客户端弹
 

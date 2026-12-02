@@ -50,8 +50,8 @@ export type { SoundKind }
 /** 可选音效。 */
 export const SOUND_KINDS: readonly SoundKind[] = ['none', 'system', 'whale']
 
-/** 默认音量（0..1）。这是最终的乘数，用户想小自己调。 */
-export const DEFAULT_VOLUME = 1
+/** 默认音量（0..1）。与配置 schema 的 `soundVolume` 默认值保持一致（0.5）。 */
+export const DEFAULT_VOLUME = 0.5
 
 /** 起音时长（秒）。30ms 的平滑起音：几乎听不出起始瞬间。 */
 export const ATTACK_SECONDS = 0.03

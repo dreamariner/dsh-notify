@@ -102,7 +102,7 @@ function normalize(raw: Record<string, unknown> | undefined): NotifyConfig {
     showSummary: read('showSummary', true),
     summaryMaxChars: read('summaryMaxChars', 120),
     sound: read('sound', 'whale'),
-    soundVolume: read('soundVolume', 1),
+    soundVolume: read('soundVolume', 0.5),
   }
 }
 

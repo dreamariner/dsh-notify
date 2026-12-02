@@ -17,6 +17,27 @@
 
 ## [未发布]
 
+### 变更
+
+- 默认提示音音量 `soundVolume` 由 `1` 改为 `0.5`：满音量在多数环境下偏响（合成音
+  经归一化 + 1.15 补偿后峰值贴满刻度），半音量是更合适的默认；显式配置过的不受影响。
+- **提示音下拉改为自绘下拉**（上游 dsh-ui-cell issue 041，原先渲染原生 `<select>`）：
+  Windows / Linux 上原生 select 展开的列表是页面外的系统控件，页面 CSS 只有 select
+  自身 `background`、`option` 的 `color`、`color-scheme` 三个口子（039 / 040 两轮实测
+  都改不彻底），弹层圆角、条目 hover、开合动画永远做不了。现在弹层搬到页面 DOM
+  （portal 到 body，combobox 同款锚定），样式全可控，平台差异问题从根上消失。
+  外观不变：收拢态规格仍对齐 Input（32px 高、layer-1 底、radius-md），展开态对齐
+  combobox（layer-2 面板、lv2 阴影、hover / 选中态）。
+- 原生 select 白送的行为按 WAI-ARIA listbox 模式手工补齐：键盘走查（Arrow / Home / End
+  环绕、跳过 disabled）、typeahead（挂 IME composition 守卫）、Escape 关闭且焦点归还
+  触发器。消费端 drop-in：`onChange` 保持原生事件形状（`event.target.value`），
+  `options` 新增 `disabled` 字段。
+- 复制件 UI 组件整体升到 dsh-ui-cell 0.7.0（16 个组件，新增 `.dsh-ui-cell.json`
+  manifest 记录版本 / 前缀 / 组件清单），样式注入改为分块去重 + 引用计数
+  （`injectCellStyles`，上游 issue 044）：多插件同页时 `foundation` 这类统一规范面
+  只落地一份，卸载时计数归零才移除，互不影响；client 热替换后样式立即跟着新模块走，
+  不必刷新窗口。
+
 ### 修复
 
 - **配置保存恒被拒（假报「宿主拒绝了这次修改」）**：插件客户端在 teardown 时
@@ -25,13 +46,12 @@
   client 半边热替换（重建 `lib/client.js` 即触发）：之后配置页照常渲染，但保存永远失败，
   且 profile patch 不变、日志无错。改为只取用不释放，并加静态护栏
   （`tests/client-boundary.spec.ts`）。详见 [docs/issues/003](docs/issues/003-fix-配置保存恒被拒.md)
-- **提示音下拉弹层在 Windows 深色主题下仍白底（修正 0.1.1 的修法）**：0.1.1 按上游
-  issue 039 只声明了 `color-scheme`，实测无效。Windows / Linux 展开后的列表是页面外的
-  系统控件，底色取自 select 元素自身的 `background`，条目文字取自 `option` 的 `color`；
-  本插件的 select 是 `transparent`（视觉底色在包裹层上），弹层就回落到白。上游 issue 040
-  改为不透明 `--dsw-alias-bg-layer-1` + `option` 显式配色 + 包裹层圆角裁剪，插件重新
-  `add --force select` 吃到。另把复制件样式注入改为「已有 `<style>` 就更新内容」，
-  client 热替换后样式立即跟着新模块走，不必刷新窗口
+- **提示音下拉弹层在 Windows 深色主题下白底（0.1.1 的修法无效，本版换实现）**：
+  0.1.1 按上游 issue 039 只声明了 `color-scheme`，实测无效；issue 040 改用不透明背景 +
+  `option` 显式配色也只解决了底色，弹层几何与交互仍不可控。本版随 issue 041 换自绘
+  下拉，弹层在页面内、配色走 `--dsw-alias-*` token，深色 / 亮色都跟面板同源。
+- `verify-notify` 脚本退出改 `exitCode` 哨兵：Windows 上带着未排空的 fetch 套接字
+  直接 `process.exit` 会撞 libuv 断言（0xC0000409）。
 
 ## [0.1.1] — 2026-11-28
 

@@ -172,8 +172,8 @@ describe('配置范围校验', () => {
     expect(() => resolveNotifyConfig({ sound: 'bell' })).toThrow()
   })
 
-  it('soundVolume 缺省 1（给足音量，低频段留余量会听不见）', () => {
-    expect(resolveNotifyConfig({}).soundVolume).toBe(1)
+  it('soundVolume 缺省 0.5（默认半音量，够听见又不吵）', () => {
+    expect(resolveNotifyConfig({}).soundVolume).toBe(0.5)
   })
 
   it('soundVolume 超出 0..1 时校验失败', () => {
@@ -204,7 +204,7 @@ describe('volatile 契约（插件详情页配置 UI 的前提）', () => {
     expect(parsed.enabled.get()).toBe(true)
     expect(parsed.notifyKinds.get()).toEqual(['completed', 'error'])
     expect(parsed.sound.get()).toBe('whale')
-    expect(parsed.soundVolume.get()).toBe(1)
+    expect(parsed.soundVolume.get()).toBe(0.5)
   })
 
   it('readConfig 把 volatile 引用拍平成判定逻辑要的普通值', () => {

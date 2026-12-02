@@ -96,8 +96,8 @@ export interface NotifyConfig {
   sound: SoundKind
   /**
    * 提示音音量（0..1），只对合成音效（`whale`）生效。
-   * 是插件这一层的唯一音量旋钮，最终音量 = 本值 × 系统音量。
-   * 默认 1（给足）：留「安全余量」的结果往往是听不见。
+   * 是插件这一层的唯一音量旋钮，最终音量 = 本值 × 补偿系数 × 系统音量。
+   * 默认 0.5：合成音归一化 + 补偿后峰值贴满刻度，满音量在多数环境偏响。
    */
   soundVolume: number
 }
@@ -111,7 +111,7 @@ export const Config: z<RawConfig> = z.object({
   showSummary: z.boolean().default(true).volatile(),
   summaryMaxChars: z.number().min(1).default(120).volatile(),
   sound: z.union(SOUND_KINDS).default('whale').volatile(),
-  soundVolume: z.number().min(0).max(1).default(1).volatile(),
+  soundVolume: z.number().min(0).max(1).default(0.5).volatile(),
 }) as unknown as z<RawConfig>
 
 /** 宿主深冻结后的快照形态：数组与对象都是 readonly。 */
