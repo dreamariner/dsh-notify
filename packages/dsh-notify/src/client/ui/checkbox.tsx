@@ -1,14 +1,12 @@
-// Checkbox: DSH 官方 ui-primitives 保真复制。
-// 上游来源：packages/client/ui-primitives/src/Checkbox.tsx @ dsh v0.2.2-rc.5 (9c2670d3bc)
-// DOM 结构、行为与 token 引用照抄官方；类名前缀化由 add 转换器处理。
 /** Controlled native checkbox with a caller-owned visible and accessible label. */
 // ── 用法（生成物，勿手改：改 docs/wiki/demos/ 后跑 pnpm skill:usage）
 //   import { Checkbox } from './checkbox.tsx'
 //   <Checkbox checked={a} onChange={setA} label="启用自动整理" />
-//   props：checked / onChange / label / disabled / title / className / modalAutofocus
+//   props：checked / onChange / label / disabled / title / className / modalAutofocus / indeterminate
 // ────────────────────────────────────────────────────────────────────────
 
 import clsx from 'clsx'
+import { IconCheckOutlineRegular } from './icons.tsx'
 import { css } from './checkbox-css.ts'
 
 /**
@@ -20,9 +18,11 @@ import { css } from './checkbox-css.ts'
  * @param props.title - optional localized hover text.
  * @param props.className - extra class for the label's placement.
  * @param props.modalAutofocus - designate the input for the owning Modal's initial focus without React autoFocus.
+ * @param props.indeterminate - show the mixed state of a group toggle whose members are partly checked; native
+ * semantics expose it as `mixed` to assistive technology.
  * @returns the label containing its checkbox.
  */
-export function Checkbox({ checked, onChange, label, disabled = false, title, className, modalAutofocus = false }: {
+export function Checkbox({ checked, onChange, label, disabled = false, title, className, modalAutofocus = false, indeterminate = false }: {
   checked: boolean
   onChange: (next: boolean) => void
   label: string
@@ -30,12 +30,18 @@ export function Checkbox({ checked, onChange, label, disabled = false, title, cl
   title?: string | undefined
   className?: string | undefined
   modalAutofocus?: boolean
+  indeterminate?: boolean
 }) {
   return (
     <label className={clsx(css.checkbox, className)} title={title}>
-      <input type="checkbox" checked={checked} disabled={disabled}
-        data-modal-autofocus={modalAutofocus || undefined}
-        onChange={(event) => { onChange(event.target.checked) }} />
+      <span className={css.control}>
+        <input type="checkbox" checked={checked} disabled={disabled}
+          ref={(element) => { if (element !== null) element.indeterminate = indeterminate }}
+          data-modal-autofocus={modalAutofocus || undefined}
+          onChange={(event) => { onChange(event.target.checked) }} />
+        <span className={css.mark} aria-hidden="true"><IconCheckOutlineRegular size={12} /></span>
+        <span className={css.dash} aria-hidden="true" />
+      </span>
       <span>{label}</span>
     </label>
   )
