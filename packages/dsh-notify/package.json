@@ -59,7 +59,7 @@
     "access": "public"
   },
   "engines": {
-    "dsh": ">=0.2.2-rc.5 <0.3.0-0"
+    "dsh": ">=0.3.0-rc.1 <0.4.0-0"
   },
   "dsh": {
     "bundle": {
@@ -73,25 +73,25 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-typert-protocol": ">=0.2.2-rc.5 <0.3.0-0",
-    "@deepseek-ai/schemastery": ">=3.19.0 <4.0.0-0"
+    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.1 <0.4.0-0",
+    "@deepseek-ai/schemastery": ">=3.20.0 <4.0.0-0"
   },
   "dependencies": {
     "clsx": "^2.1.1",
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.1.0",
-    "@deepseek-ai/dsh-typert-generator": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5",
-    "@deepseek-ai/schemastery": "3.19.0",
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/dsh-typert-generator": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1",
+    "@deepseek-ai/schemastery": "3.20.0",
     "@dreamariner/dsh-ctl": "^0.7.1",
     "@types/node": "^24",
-    "@types/react": "^18.2.0",
-    "@types/react-dom": "^18.3.7",
+    "@types/react": "~19.3.2",
+    "@types/react-dom": "~19.3.0",
     "js-yaml": "^4.1.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tsdown": "^0.22.2",
     "typescript": "^5.9",
     "vitest": "^5.0.3"
