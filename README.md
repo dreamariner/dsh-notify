@@ -246,12 +246,12 @@ packages/dsh-notify/
 │       ├── index.tsx               # 入口：接通知流 → 弹系统通知 → 点横幅切回会话；注册配置插槽
 │       ├── config-panel.tsx        # 配置面板（9 个参数的表单 + 音效试听）
 │       ├── ui-styles.ts            # 复制件样式注入（分块去重 + 引用计数，foundation 排第一）
-│       ├── ui/                     # dsh-ui-cell 0.7.0 复制件（.dsh-ui-cell.json 记录版本）
-│       │                           #   组件：button / card / checkbox / field / input /
+│       ├── ui/                     # dsh-ui-cell 0.9.0 复制件（.dsh-ui-cell.json 记录版本）
+│       │                           #   组件：button / card / checkbox / field / input / icon /
 │       │                           #         select（自绘下拉）/ separator / slider / switch / tag
 │       │                           #   行为件：focus / keyboard-composition / overlay-top-margin /
-│       │                           #         use-anchored-position / use-dismiss-on-outside-pointer /
-│       │                           #         inject-cell-styles
+│       │                           #         anchored-position / dismiss-on-outside-pointer /
+│       │                           #         pointer-grace / inject-cell-styles
 │       ├── session-jump.ts         # 点横幅切会话的纯逻辑（可单测）
 │       ├── notification-options.ts # 通知选项映射纯逻辑（sound → silent，可单测）
 │       └── sound.ts                # 鲸鱼音效：Web Audio 合成（大六度上行 + 低八度 sub）
