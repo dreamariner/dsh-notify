@@ -9,6 +9,11 @@ DSH 仍在后台跑，这种「活干完了但没人知道」的场景最需要�
 点一下系统会激活应用，DSH Desktop 的窗口随即被拉到前台，并**切回这条通知对应的
 那个会话**。
 
+## 文档导航
+
+- 当前状态与手册：[docs/wiki/index.md](docs/wiki/index.md)
+- 需求与迭代跟踪：[docs/issues/AGENTS.md](docs/issues/AGENTS.md)
+
 ## 前提：系统通知权限
 
 横幅由操作系统决定显不显示。**第一次用之前，先在系统设置里给 DSH 允许通知**：
